@@ -2,9 +2,14 @@
   "mcpServers": {
     "godot": {
       "command": "cmd",
-      "args": ["/c", "npx", "-y", "@coding-solo/godot-mcp@0.1.1"],
+      "args": [
+        "/c",
+        "npx",
+        "-y",
+        "@coding-solo/godot-mcp@0.1.1"
+      ],
       "env": {
-        "GODOT_PATH": "C:\\Godot\\Godot.exe"
+        "GODOT_PATH": "C:\\Users\\parkchanseo\\AppData\\Local\\Microsoft\\WinGet\\Packages\\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\\Godot_v4.8-stable_win64.exe"
       }
     }
   }

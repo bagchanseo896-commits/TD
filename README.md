@@ -22,6 +22,6 @@
 ## Godot MCP (`.mcp.json`)
 AI가 Godot 에디터를 실행하고, 씬을 만들고, 디버그 출력을 읽게 해 주는 [Coding-Solo/godot-mcp](https://github.com/Coding-Solo/godot-mcp) (MIT) 설정입니다.
 - 필요한 것: Node.js, Godot 4 설치
-- `.mcp.json`의 `GODOT_PATH`를 내 PC의 Godot 실행 파일 경로로 바꾸세요 (기본값 `C:\Godot\Godot.exe`).
+- `.mcp.json`의 `GODOT_PATH`를 내 PC의 Godot 실행 파일 경로로 바꾸세요 (현재 winget 설치 경로, Godot 4.8).
 - 윈도우용 설정(`cmd /c npx`)입니다. 맥/리눅스에서는 `"command": "npx"`로 바꾸고 `/c`를 지우세요.
 - 이 저장소에서 Claude Code를 처음 열면 이 MCP 서버를 쓸지 묻습니다. 허용하면 됩니다.
