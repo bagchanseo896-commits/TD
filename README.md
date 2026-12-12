@@ -4,8 +4,7 @@
 
 ## 방향
 - 1단계: 브라우저(웹) 게임으로 먼저 만든다.
-- 최종 목표: 로블록스에 올린다. 로블록스는 Roblox Studio + Luau로 다시 만들어야 하므로,
-  웹 버전에서는 게임 규칙, 맵, 타워/적 수치, 그림·사운드처럼 옮길 수 있는 것을 정리해 둔다.
+- 로블록스는 목표에서 제외 (2026-12-12). Godot 엔진 연동(Godot MCP)을 준비해 둠.
 
 ## 도트 그래픽: pixelcore
 `.claude/skills/pixelcore/`에 [pixelcore](https://github.com/xikhar/pixelcore) v0.2.0 (MIT) 스킬이 들어 있습니다.
@@ -18,4 +17,11 @@
 - `pixelfx`: 도트 이펙트 244개 사용과 제작 (patch-gg/pixelfx, MIT; 필요할 때 라이브러리를 clone)
 - `threejs-*` 10개: 3D 웹 게임 제작 (majidmanzarpour/threejs-game-skills, MIT; 에셋 AI 생성은 API 키 필요)
 - `gamedev-router` 외 22개: gamedev-skills/awesome-gamedev-agent-skills (Apache-2.0)에서 웹(Phaser, PixiJS),
-  로블록스(roblox-*), 타워 디펜스 장르, 프로토타입, itch.io 출시, 기획 문서, 게임 감각, 레벨/UI/저장/성능 스킬만 골라 넣음
+  Godot(godot-*), 타워 디펜스 장르, 프로토타입, itch.io 출시, 기획 문서, 게임 감각, 레벨/UI/저장/성능 스킬만 골라 넣음
+
+## Godot MCP (`.mcp.json`)
+AI가 Godot 에디터를 실행하고, 씬을 만들고, 디버그 출력을 읽게 해 주는 [Coding-Solo/godot-mcp](https://github.com/Coding-Solo/godot-mcp) (MIT) 설정입니다.
+- 필요한 것: Node.js, Godot 4 설치
+- `.mcp.json`의 `GODOT_PATH`를 내 PC의 Godot 실행 파일 경로로 바꾸세요 (기본값 `C:\Godot\Godot.exe`).
+- 윈도우용 설정(`cmd /c npx`)입니다. 맥/리눅스에서는 `"command": "npx"`로 바꾸고 `/c`를 지우세요.
+- 이 저장소에서 Claude Code를 처음 열면 이 MCP 서버를 쓸지 묻습니다. 허용하면 됩니다.
