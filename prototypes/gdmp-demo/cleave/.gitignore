@@ -1,0 +1,7 @@
+﻿# local backups made while working (kept on this PC, not in the repo)
+*.before_*
+*.before_*.uid
+*.gdshader.txt
+# screenshots: only the latest set goes in
+shots/*
+!shots/v17/

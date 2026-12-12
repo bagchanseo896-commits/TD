@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://cleave/CleaveTest.gd" id="1_cleave"]
+
+[node name="CleaveTest" type="Node3D"]
+script = ExtResource("1_cleave")

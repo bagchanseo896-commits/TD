@@ -8,6 +8,8 @@ var tasks_text := {
 	"Language Detector": "res://text/language_detector/LanguageDetector.tscn",
 }
 var tasks_vision := {
+	"Cleave Test (참격)": "res://cleave/CleaveTest.tscn",
+	"Magic Arena (3인칭)": "res://magic/MagicArena.tscn",
 	"Arms + Hands": "res://vision/arms_hands/ArmsHands.tscn",
 	"Face Detector": "res://vision/face_detector/FaceDetector.tscn",
 	"Face Landmarker": "res://vision/face_landmarker/FaceLandmarker.tscn",
