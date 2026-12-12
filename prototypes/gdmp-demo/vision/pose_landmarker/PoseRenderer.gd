@@ -119,13 +119,5 @@ func _init() -> void:
 	initialize(config)
 
 func render(image: MediaPipeImage, multi_pose_landmarks: Array[MediaPipeNormalizedLandmarks]) -> MediaPipeImage:
-	var packets := {
-		"input_image": image.get_image_frame_packet(),
-		"multi_pose_landmarks": MediaPipeNormalizedLandmarks.make_vector_proto_packet(multi_pose_landmarks),
-	}
-	var outputs := process(packets)
-	if outputs.has("output_image"):
-		var packet := outputs.get("output_image") as MediaPipePacket
-		var output_image := packet.get() as MediaPipeImage
-		return output_image
-	return image
+	# Godot 4.8: draw in GDScript (MediaPipePacket.get() is shadowed by Object.get()).
+	return DirectLandmarkDraw.draw(image, multi_pose_landmarks, POSE_CONNECTIONS)
