@@ -16,5 +16,6 @@
 ## AI 스킬 (`.claude/skills/`)
 - `pixelcore`: 조명이 들어간 도트 그래픽과 웹 엔진 (xikhar/pixelcore, MIT)
 - `pixelfx`: 도트 이펙트 244개 사용과 제작 (patch-gg/pixelfx, MIT; 필요할 때 라이브러리를 clone)
+- `threejs-*` 10개: 3D 웹 게임 제작 (majidmanzarpour/threejs-game-skills, MIT; 에셋 AI 생성은 API 키 필요)
 - `gamedev-router` 외 22개: gamedev-skills/awesome-gamedev-agent-skills (Apache-2.0)에서 웹(Phaser, PixiJS),
   로블록스(roblox-*), 타워 디펜스 장르, 프로토타입, itch.io 출시, 기획 문서, 게임 감각, 레벨/UI/저장/성능 스킬만 골라 넣음
