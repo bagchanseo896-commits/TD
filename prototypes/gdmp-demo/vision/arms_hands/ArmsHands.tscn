@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" uid="uid://cu2jsegm1nbtf" path="res://vision/VisionTask.tscn" id="1_base"]
+[ext_resource type="Script" path="res://vision/arms_hands/ArmsHands.gd" id="2_script"]
+
+[node name="VisionTask" instance=ExtResource("1_base")]
+script = ExtResource("2_script")
+
+[node name="Title" parent="VBoxContainer" index="0"]
+text = "Arms + Hands"
+
+[node name="Info" type="Label" parent="VBoxContainer/Image" index="0"]
+layout_mode = 1
+anchors_preset = 9
+anchor_bottom = 1.0
+offset_right = 1.0
+grow_vertical = 2
+theme_override_font_sizes/font_size = 32

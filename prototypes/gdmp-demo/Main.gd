@@ -8,6 +8,7 @@ var tasks_text := {
 	"Language Detector": "res://text/language_detector/LanguageDetector.tscn",
 }
 var tasks_vision := {
+	"Arms + Hands": "res://vision/arms_hands/ArmsHands.tscn",
 	"Face Detector": "res://vision/face_detector/FaceDetector.tscn",
 	"Face Landmarker": "res://vision/face_landmarker/FaceLandmarker.tscn",
 	"Gesture Recognizer": "res://vision/gesture_recognizer/GestureRecognizer.tscn",

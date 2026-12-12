@@ -17,7 +17,7 @@ func _init_task() -> void:
 	base_options.delegate = delegate
 	base_options.model_asset_buffer = file.get_buffer(file.get_length())
 	task = MediaPipeHandLandmarker.new()
-	task.initialize(base_options, running_mode)
+	task.initialize(base_options, running_mode, 2)  # track both hands
 	task.result_callback.connect(self._result_callback)
 	renderer = MediaPipeHandRenderer.new()
 	super()

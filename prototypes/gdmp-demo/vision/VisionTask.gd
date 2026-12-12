@@ -158,6 +158,14 @@ func _load_video_web(_file_name: String, _type: String, _base64_data: String) ->
 
 func _open_camera() -> void:
 	_reset()
+	if OS.get_name() == "Windows":
+		# Godot 4.8: camera_feeds_updated never fires on Windows before the
+		# extension exists, so create it up front and list feeds directly.
+		CameraServer.monitoring_feeds = true
+		_initialize_camera_extension()
+		_update_camera_feeds()
+		_select_camera()
+		return
 	if CameraServer.monitoring_feeds:
 		_select_camera()
 	else:
@@ -215,11 +223,17 @@ func _camera_selected(_index: int) -> void:
 			format["fps"] = round(format["framerate_numerator"] / format["framerate_denominator"])
 		opt_camera_format.add_item(String("{width}x{height}@{fps}({format})").format(format))
 		opt_camera_format.selected = -1
+	if formats.is_empty():
+		# Godot 4.8 hides CameraServerExtension's format list (name clash);
+		# the camera still runs on its default format.
+		opt_camera_format.add_item("Default")
+		opt_camera_format.selected = 0
+		select_camera_dialog.get_ok_button().disabled = false
 
 func _format_selected(index: int) -> void:
 	if camera_feed == null:
 		return
-	if camera_feed.set_format(index, {}):
+	if camera_feed.get_formats().is_empty() or camera_feed.set_format(index, {}):
 		select_camera_dialog.get_ok_button().disabled = false
 	else:
 		select_camera_dialog.get_ok_button().disabled = true
