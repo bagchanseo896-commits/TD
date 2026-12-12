@@ -1,0 +1,6 @@
+[submodule "assets/mocap/bandai-namco-NONCOMMERCIAL"]
+	path = assets/mocap/bandai-namco-NONCOMMERCIAL
+	url = https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset.git
+[submodule "assets/mocap/cmu-mocap"]
+	path = assets/mocap/cmu-mocap
+	url = https://github.com/una-dinosauria/cmu-mocap.git
