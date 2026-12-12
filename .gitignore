@@ -187,3 +187,11 @@ desktop.ini
 # Godot
 .godot/
 .import/
+
+# === Godot GDExtension plugin binaries must be committed ===
+!addons/**/*.dll
+!addons/**/*.so
+!addons/**/*.dylib
+!**/addons/**/*.dll
+!**/addons/**/*.so
+!**/addons/**/*.dylib
