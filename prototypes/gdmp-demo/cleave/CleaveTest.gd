@@ -130,7 +130,7 @@ const SPELL_COLOR := {
 	"laser": Color(1.0, 0.3, 0.35), "earth": Color(0.8, 0.6, 0.35), "blast": Color(0.45, 0.9, 1.0), "meteor": Color(1.0, 0.55, 0.15),
 	"bind": Color(0.55, 1.0, 0.7), "ult": Color(1.0, 0.9, 0.55), "punch": Color(1.0, 0.78, 0.3),
 }
-const SPELL_ORDER := ["shield", "slow", "slash", "laser", "punch", "meteor", "earth", "bind"]
+const SPELL_ORDER := ["slow"]   # the slash only (its page is "slow": three fingers slow time, then the cut). More can be added here.
 const SPELL_MOVE := {"shield": "🖐🖐\n양손 펴기", "slow": "✌+엄지\n세 손가락", "slash": "☝ 검지로 긋고\n→ 손 펴기", "laser": "🙏 합장\n→ 양손 동그라미", "punch": "✊✊ 꽉 쥐기\n→ 내지르기 x4",
 	"blast": "✊ 가슴 앞\n→ 펴기", "meteor": "🖐→✊ 머리 위\n→ 내리찍기", "earth": "✊✊ 위로\n→ 내리기", "bind": "🙅 팔 X자\n→ 벌리기", "ult": "🙏→🔺→⬆\n→ 내리기"}
 const SHAPE_ICON := {"open": "🖐", "fist": "✊", "pinch": "👌", "point": "☝", "two": "✌", "three": "🤟"}
@@ -153,12 +153,17 @@ const SPELL_SHORT := {"shield": "양손 펴기", "slow": "세 손가락", "slash
 const FIRE_SHADER := preload("res://cleave/fx/spatial_fx_fire.gdshader")
 const LAVA_SHADER := preload("res://cleave/fx/spatial_fx_lava_rock.gdshader")
 const STAR_SKY := Vector3(3.0, 15.0, -32.0)   # the star that answers the raised palm
-const GOLD := Color(0.945, 0.851, 0.643)
-const SPELL_ICON := {"shield": "🛡", "slow": "⏳", "slash": "⚔", "laser": "🔴", "earth": "⛰", "blast": "💥", "meteor": "☄", "bind": "⛓", "ult": "🗡", "punch": "👊"}
-const SPELL_LONG := {"shield": "방패", "slow": "슬로모션", "slash": "참격", "laser": "레이저", "earth": "바위 기둥", "blast": "중력 구체", "meteor": "메테오", "bind": "속박", "ult": "천공의 검", "punch": "권격"}
+const GOLD := Color(0.82, 0.72, 0.52)    # muted gold (lines, accents)
+const IVORY := Color(0.93, 0.9, 0.84)  # text
+const PLATE := Color(0.035, 0.032, 0.04, 0.5)   # the one plate colour: near black, half see-through
+const SPELL_ICON := {"shield": "🛡", "slow": "⚔", "slash": "⚔", "laser": "🔴", "earth": "⛰", "blast": "💥", "meteor": "☄", "bind": "⛓", "ult": "🗡", "punch": "👊"}
+const SPELL_LONG := {"shield": "방패", "slow": "참격", "slash": "참격", "laser": "레이저", "earth": "바위 기둥", "blast": "중력 구체", "meteor": "메테오", "bind": "속박", "ult": "천공의 검", "punch": "권격"}
 # --- ours ---
 const BASE_FOV := 70.0
 const MAX_PIECES := 420
+var house_cuts := 0          # houses of the town cut through
+var house_stroke := -1
+var house_in_stroke := 0
 const BRUSH_GAIN := 1.35    # hand moves less than the screen: stretch it out from the middle
 
 enum State { IDLE, AIM, DRAW, CUT }
@@ -314,6 +319,7 @@ var shake_off := Vector2.ZERO
 var last_rdt := 0.016
 var ink_rect: ColorRect
 var prompt: Label
+var ui_preview := "--uipreview" in OS.get_cmdline_user_args()   # the webcam's UI, without the webcam (to look at)
 var spell_bar: Control
 var help: Label
 var help_t := 0.0
@@ -355,6 +361,7 @@ var q_low_s := 0
 ## The optical impact pass: a ring of bent light (shockwave) with split colour at its edge, over the whole screen.
 var cut_rect: ColorRect       # Small Magic's Cleave instant (post_fx_cut_instant)
 var cut_mat: ShaderMaterial
+var cut_ring: Control
 var cutfx_t := 9.0
 var shock_rect: ColorRect
 var shock_mat: ShaderMaterial
@@ -364,7 +371,7 @@ var shock_power := 0.0
 var beam_helix: MeshInstance3D
 ## The spellbook: the spell on the open page is loaded, and with the webcam only it can be cast. The left hand swept
 ## quickly across (alone: the other hand still) turns the page: toward the left the next, toward the right back.
-const BOOK := ["shield", "slow", "laser", "punch", "meteor", "earth", "bind"]
+const BOOK := ["slow"]
 ## Flight (Iron Man style): open palms pushed down by the sides are thrusters. Both hands low: fly forward and a
 ## little up; both spread wide: straight up; both pushed toward the camera: back; one hand alone: slide and turn away
 ## from it. Let go and the mage drifts on, slowing, and settles to the ground.
@@ -372,8 +379,10 @@ const THRUST_H := -0.55     # palm height (0 shoulders, 1 nose) under this, open
 const THRUST_HOLD := 0.2
 const FLY_ACCEL := 16.0
 const FLY_MAX := 10.0
+const WALK_MAX := 6.5            # m/s at a full lean (a brisk run: slow walking was tiresome)
+var laser_cam_k := 0.0
 const GRAVITY := 7.0
-const FLY_CEIL := 12.0
+const FLY_CEIL := 40.0   # high enough to look down on the town
 var vel := Vector3.ZERO
 var thrust_t := 0.0
 var thrust_vec := Vector3.ZERO   # this frame: x right, y up, z forward, in the mage's own frame (0..1 each)
@@ -392,6 +401,13 @@ var perf_n := 0
 var perf_worst := 0.0
 var floor_rune: Node3D
 var wizard: Node3D
+const Sigils := preload("res://cleave/Sigils.gd")
+const Village := preload("res://cleave/Village.gd")
+var village: Village        # the town round the arena: to fly over and break (Village.gd)
+var test_cam := Transform3D()   # --villagetest: the eye put somewhere by hand
+var test_hold := false
+var test_pos := Vector3.ZERO
+var test_yaw := 0.0
 var star_node: MeshInstance3D
 var star_light: OmniLight3D
 var star_sparks: GPUParticles3D
@@ -414,6 +430,10 @@ func _ready() -> void:
 	_build_charge()
 	_build_big()
 	_build_ui()
+	_build_sigil_ui()
+	_build_walk_hud()   # (the left-hand joystick is drawn here now)
+	if "--joytest" in OS.get_cmdline_user_args():
+		_joy_test.call_deferred()
 	pass   # (the sky sword is gone)
 	if ClassDB.class_exists("MediaPipeHandLandmarker") and not autoplay and not "--keyboard" in OS.get_cmdline_user_args():
 		cam_src = load("res://cleave/HandCam.gd").new()
@@ -429,6 +449,7 @@ func _ready() -> void:
 	_show_page(0.0)
 	_place_cam()
 	_prewarm()
+	_lights_off_town.call_deferred()
 	if "--perf" in OS.get_cmdline_user_args() and autoplay:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	log_on = cam_src != null or "--castlog" in OS.get_cmdline_user_args()
@@ -447,11 +468,15 @@ func _place_cam() -> void:
 	var push := ease(cast_zoom, 0.4)
 	var sp := clampf(vel.length() / FLY_MAX, 0.0, 1.0)
 	var want := CAM_OFF.lerp(Vector3(-0.6, 1.75, 1.9), push) * (1.0 + 0.3 * sp)
+	laser_cam_k = move_toward(laser_cam_k, 1.0 if laser_on else 0.0, dt * 2.5)
+	want += Vector3(2.4, 0.3, -0.4) * ease(laser_cam_k, -2.0)   # while the beam runs the camera steps aside, so it is seen side-on
 	cam_off_s = want if cam_off_s == Vector3.ZERO else cam_off_s.lerp(want, clampf(dt * 8.0, 0.0, 1.0))
 	cam.global_position = tf * cam_off_s
 	cam.look_at(tf * CAM_LOOK, Vector3.UP)
+	if test_cam != Transform3D():
+		cam.global_transform = test_cam
 	if wizard != null:
-		wizard.global_transform = tf
+		wizard.global_transform = Transform3D(Basis(Vector3.UP, face_yaw), player_pos)
 
 func _dead(v: float, dz: float, full: float) -> float:
 	return signf(v) * clampf((absf(v) - dz) / (full - dz), 0.0, 1.0)
@@ -473,7 +498,7 @@ func _body_lean(rdt: float) -> Vector3:
 		lean0["turn"] = lerpf(lean0["turn"], b["turn"], 0.1)
 		lean_cal -= rdt
 		if lean_cal <= 0.0:
-			_say("자세 기준 저장! 손 내리고 몸을 기울이면 걸어요", Color(0.8, 0.9, 1.0))
+			_say("자세 기준 저장! 어깨를 앞뒤·옆으로 옮기면 걷고, 돌리면 돌아요", Color(0.8, 0.9, 1.0))
 		return Vector3.ZERO
 	var f := _dead(sw / lean0["sw"] - 1.0, 0.04, 0.16)
 	var x := _dead((b["mid_x"] - lean0["x"]) / lean0["sw"], 0.12, 0.45)
@@ -535,33 +560,33 @@ func _step_move(rdt: float) -> void:
 		thr.x -= 1.0
 	if Input.is_physical_key_pressed(KEY_D):
 		thr.x += 1.0
-	if Input.is_physical_key_pressed(KEY_SHIFT):
-		thr.y += 1.0
 	if Input.is_physical_key_pressed(KEY_LEFT) or Input.is_physical_key_pressed(KEY_Q):
 		turn += 1.0
 	if Input.is_physical_key_pressed(KEY_RIGHT):
 		turn -= 1.0
-	if autoplay and auto_t > 21.2:   # the end of the demo flies, to see it
-		thr = Vector3(0.2, 0.9, 1.0)
-		turn = 0.3
-	if cam_src != null:
-		_thrust_input(rdt)
-		if thrust_vec != Vector3.ZERO:
-			thr = thrust_vec
+	var jv := _joy_input(rdt)   # the left hand's floating joystick (webcam; also the demo)
+	if autoplay and ((auto_t > 6.6 and auto_t < 7.6) or (auto_t > 15.6 and auto_t < 16.6)):
+		turn = 1.0   # the demo looks round at more of the town
+	var steer := 0.0
+	if jv != Vector2.ZERO:
+		thr.x = jv.x
+		thr.z = jv.y
+		if jv.y > -0.2:   # walking forward or across: the camera comes round behind the mage, slowly (not dizzying)
+			steer = -clampf(jv.x, -1.0, 1.0) * JOY_TURN
+	if sig != Sig.IDLE:
+		thr *= 0.5   # half speed while a sigil is drawn
 	if turn != 0.0:
 		turn_in = lerpf(turn_in, turn, clampf(rdt * 10.0, 0.0, 1.0))
 	elif thrust_vec == Vector3.ZERO or cam_src == null:
 		turn_in = lerpf(turn_in, 0.0, clampf(rdt * 6.0, 0.0, 1.0))
-	player_yaw += turn_in * TURN_SPEED * rdt
+	player_yaw += turn_in * TURN_SPEED * rdt + steer * rdt
 	var b := Basis(Vector3.UP, player_yaw)
 	var airborne := player_pos.y > 0.02
-	var acc := b * Vector3(thr.x, 0.0, -thr.z) * FLY_ACCEL
-	acc.y = thr.y * (FLY_ACCEL * 0.6 + GRAVITY) - GRAVITY
-	vel += acc * rdt
+	# on foot (no flying): the walk takes the speed asked for quickly and stops quickly
+	var want := b * Vector3(thr.x, 0.0, -thr.z).limit_length(1.0) * WALK_MAX
+	var ease_k := 1.0 - exp(-rdt * 10.0)
+	vel = Vector3(lerpf(vel.x, want.x, ease_k), -GRAVITY if airborne else 0.0, lerpf(vel.z, want.z, ease_k))
 	var h := Vector2(vel.x, vel.z)
-	var drag := 1.2 if (airborne or thr != Vector3.ZERO) else 7.0   # in the air it drifts; on the ground it stops
-	h *= exp(-drag * rdt)
-	h = h.limit_length(FLY_MAX)
 	vel.x = h.x
 	vel.z = h.y
 	vel.y = clampf(vel.y, -9.0, 7.0)
@@ -575,13 +600,27 @@ func _step_move(rdt: float) -> void:
 	if player_pos.y > FLY_CEIL:
 		player_pos.y = FLY_CEIL
 		vel.y = minf(vel.y, 0.0)
-	player_pos.x = clampf(player_pos.x, ARENA_MIN.x, ARENA_MAX.x)
-	player_pos.z = clampf(player_pos.z, ARENA_MIN.y, ARENA_MAX.y)
+	var off := Vector2(player_pos.x - Village.CENTER.x, player_pos.z - Village.CENTER.z)   # the whole town, inside its wall
+	if off.length() > Village.WALL_R - 8.0:
+		off = off.normalized() * (Village.WALL_R - 8.0)
+		player_pos.x = Village.CENTER.x + off.x
+		player_pos.z = Village.CENTER.z + off.y
+	if village != null:   # and not through the houses
+		player_pos = village.push_out(player_pos)
+	if test_hold:
+		player_pos = test_pos
+		player_yaw = test_yaw
+		vel = Vector3.ZERO
 	var local := b.inverse() * vel
-	move_in = Vector2(local.x, -local.z) / FLY_MAX   # how the mage leans
-	if cam_src == null:
-		thrust_hands = [1.0, 1.0] if thr.length() > 0.1 else [0.0, 0.0]
-	wizard.set_thrust(thrust_hands, airborne or thr.y > 0.1, vel.length() / FLY_MAX)
+	move_in = Vector2(local.x, -local.z) / WALK_MAX   # how the mage leans
+	wizard.set_thrust([0.0, 0.0], false, Vector2(vel.x, vel.z).length() / WALK_MAX)
+	# the mage turns to face the way it walks (not when stepping back: it backs away facing forward), and back to the
+	# front when it stops, so it casts ahead
+	var hv := Vector2(vel.x, vel.z)
+	var face_to := player_yaw
+	if hv.length() > 0.8 and local.z < 0.3 * hv.length():
+		face_to = atan2(-vel.x, -vel.z)
+	face_yaw = lerp_angle(face_yaw, face_to, clampf(rdt * (8.0 if face_to != player_yaw else 3.0), 0.0, 1.0))
 	_place_cam()
 
 ## The aim mark: the middle of the view, steered by where the hands are (mouse on the keyboard); within reach of a
@@ -639,18 +678,13 @@ func _draw_aim() -> void:
 	if state == State.AIM or state == State.DRAW or state == State.CUT or aim_screen.x < 0.0:
 		return
 	var locked := is_instance_valid(lock_body)
-	var c := Color(1.0, 0.55, 0.45, 0.95) if locked else Color(GOLD.r, GOLD.g, GOLD.b, 0.75)
-	var r := 15.0 if locked else 19.0
-	var spin := vect_t() * (2.0 if locked else 0.6)
-	for i in 4:   # four arcs round a dot
-		var a := spin + i * PI * 0.5
-		aim_ui.draw_arc(aim_screen, r, a + 0.25, a + PI * 0.5 - 0.25, 10, Color(0, 0, 0, 0.5), 5.0, true)
-		aim_ui.draw_arc(aim_screen, r, a + 0.25, a + PI * 0.5 - 0.25, 10, c, 2.5, true)
-	aim_ui.draw_circle(aim_screen, 2.5, c)
-	if locked:   # a diamond round the target
-		var d := r + 9.0
-		var pts := PackedVector2Array([aim_screen + Vector2(0, -d), aim_screen + Vector2(d, 0), aim_screen + Vector2(0, d), aim_screen + Vector2(-d, 0), aim_screen + Vector2(0, -d)])
-		aim_ui.draw_polyline(pts, Color(c.r, c.g, c.b, 0.6), 1.5, true)
+	var c := Color(GOLD.r, GOLD.g, GOLD.b, 0.9) if locked else Color(IVORY.r, IVORY.g, IVORY.b, 0.55)
+	var r := 11.0 if locked else 14.0
+	for i in 4:   # a thin ring broken at the four points: still, quiet
+		var a := i * PI * 0.5 + PI * 0.25
+		aim_ui.draw_arc(aim_screen, r, a - 0.55, a + 0.55, 10, Color(0, 0, 0, 0.25), 3.0, true)
+		aim_ui.draw_arc(aim_screen, r, a - 0.55, a + 0.55, 10, c, 1.2, true)
+	aim_ui.draw_circle(aim_screen, 1.6, c)
 
 ## The mage's hands: with the webcam each goes where that hand is on the screen (at the mage's depth, pushed out
 ## while a punch is thrown) with its real fingers; without it they go where the spell being made is.
@@ -737,6 +771,7 @@ func _show_page(dir: float) -> void:
 	if dir != 0.0:
 		_sfx("page")
 	wizard.set_page(SPELL_ICON[k], SPELL_LONG[k], SPELL_SHORT[k], SPELL_COLOR[k], dir)
+	wizard.set_sigil(Sigils.shape(k))
 	_page_hud(k, dir)
 	if dir != 0.0:
 		_say("📖 %s 장전" % SPELL_LONG[k], (SPELL_COLOR[k] as Color).lerp(Color.WHITE, 0.3))
@@ -751,6 +786,7 @@ func _step_flip(rdt: float) -> void:
 		return
 	var vp := get_viewport().get_visible_rect().size
 	var left := Vector2(-1, -1)
+	var left_shape := ""
 	var other := Vector2(-1, -1)
 	for h in cam_hands:
 		var k: String = h.get("key", "")
@@ -761,9 +797,10 @@ func _step_flip(rdt: float) -> void:
 			if left.x >= 0.0:
 				other = left
 			left = at
+			left_shape = trk[k]["shape"]
 		else:
 			other = at
-	if left.x < 0.0 or left.x > 0.6:
+	if left.x < 0.0 or left.x > 0.6 or left_shape == "point":   # a pointing left hand steers the walk, it does not turn pages
 		flip_prev = Vector2(-1, -1)
 		flip_acc = 0.0
 		return
@@ -819,6 +856,8 @@ func _step_cutfx(rdt: float) -> void:
 	cutfx_t += rdt
 	var f := int(floor(cutfx_t * 30.0))
 	cut_rect.visible = f < 12
+	if cut_ring != null:
+		cut_ring.queue_redraw()
 	if not cut_rect.visible:
 		return
 	var mode := 1.0
@@ -881,10 +920,8 @@ void fragment() {
 	vec2 dir = d / dist;
 	dir.x /= aspect;
 	vec2 off = dir * band * strength;
-	float r = texture(screen_tex, SCREEN_UV - off * 1.35).r;
-	float g = texture(screen_tex, SCREEN_UV - off).g;
-	float b = texture(screen_tex, SCREEN_UV - off * 0.65).b;
-	COLOR = vec4(r, g, b, 1.0);
+	vec3 c = texture(screen_tex, SCREEN_UV - off).rgb;   // the air bent by the pressure wave: one shift, no colour split (realistic)
+	COLOR = vec4(c, 1.0);
 }
 """
 	shock_mat = ShaderMaterial.new()
@@ -945,8 +982,18 @@ func _apply_quality() -> void:
 			(n as DirectionalLight3D).directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if quality == 2 else DirectionalLight3D.SHADOW_ORTHOGONAL
 	env.glow_enabled = quality >= 1
 	env.fog_enabled = quality >= 1
+	env.ssao_enabled = quality >= 2
+	if village != null:
+		village.apply_quality(quality)
 
+var _q_read := false
 func _step_quality(rdt: float) -> void:
+	if not _q_read:   # --quality=0|1|2: start at that level (to measure)
+		_q_read = true
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--quality="):
+				quality = int(a.substr(10))
+				_apply_quality()
 	q_fps_t += rdt
 	q_frames += 1
 	if q_fps_t >= 1.0:
@@ -1017,15 +1064,21 @@ func _build_world() -> void:
 	env.tonemap_exposure = 1.3
 	env.tonemap_white = 6.0
 	env.glow_enabled = true
-	env.glow_intensity = 0.75
+	env.glow_intensity = 0.5   # Forward+: real HDR bloom, soft and wide on what is bright (Small Magic's staff and seam)
+	for lv in 7:
+		env.set_glow_level(lv, lv >= 1 and lv <= 5)
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.ssao_enabled = true   # (Forward+) contact shadow in corners and under things
+	env.ssao_intensity = 1.2
+	env.ssao_radius = 1.2
 	env.glow_bloom = 0.04
-	env.glow_hdr_threshold = 1.08
+	env.glow_hdr_threshold = 1.3
 	env.adjustment_enabled = true   # colour drains while time is slow
 	env.adjustment_contrast = 1.08
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.12, 0.12, 0.24)
 	env.fog_light_energy = 1.2
-	env.fog_density = 0.02
+	env.fog_density = 0.0045   # thin enough to see the town, thick enough that its far side goes blue
 	env.fog_height = 0.8
 	env.fog_height_density = 0.12
 	env.fog_sky_affect = 0.2
@@ -1046,7 +1099,7 @@ func _build_world() -> void:
 	add_child(ground)
 	var gm := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(80, 80)
+	pm.size = Vector2(330, 330)   # the old paving runs on under the whole town
 	gm.mesh = pm
 	var gmat := ShaderMaterial.new()
 	gmat.shader = load("res://cleave/fx/spatial_env_flagstone.gdshader")
@@ -1068,32 +1121,38 @@ func _build_world() -> void:
 	seam_mat.vertex_color_use_as_albedo = true
 	seam_mat.albedo_color = Color(1.6, 1.3, 0.6, 1.0)
 	cut_face_mat = StandardMaterial3D.new()
-	cut_face_mat.albedo_color = Color(1.0, 0.75, 0.35)
-	cut_face_mat.emission_enabled = true
-	cut_face_mat.emission = Color(1.0, 0.6, 0.2)
-	cut_face_mat.emission_energy_multiplier = 3.0
+	cut_face_mat.albedo_color = Color(0.95, 0.78, 0.5)
+	cut_face_mat.roughness = 0.92
+	cut_face_mat.emission_enabled = true   # (Small Magic: a glowing seam on every cut face)
+	cut_face_mat.emission = Color(1.0, 0.62, 0.22)
+	cut_face_mat.emission_energy_multiplier = 1.6
+	cut_face_mat.albedo_texture = Village._soft_noise()
+	cut_face_mat.uv1_triplanar = true
+	cut_face_mat.uv1_world_triplanar = true
+	cut_face_mat.uv1_scale = Vector3.ONE * 1.5
 
 	_build_targets()
+	if not "--novillage" in OS.get_cmdline_user_args():   # --novillage: without the town (to measure what it costs)
+		village = Village.new()
+		add_child(village)
+		village.setup(self)
 	_build_embers()
 
-	shield = MeshInstance3D.new()   # the ward, as Small Magic's duel.js draws it (MIT): a circle of light held up flat
-	var qm := QuadMesh.new()        # before you, written with the sigil, a bright hem at its rim and a faint fill
-	qm.size = Vector2(2, 2)
+	shield = MeshInstance3D.new()   # the ward: a curved membrane of force (fx/shield_membrane.gdshader): it bends the light
+	var qm := SphereMesh.new()      # through it, with a thin cold rim; a dome flattened toward what comes at it
+	qm.radius = 1.0
+	qm.height = 1.0
+	qm.is_hemisphere = true
+	qm.radial_segments = 40
+	qm.rings = 16
 	shield.mesh = qm
 	var shm := ShaderMaterial.new()
-	shm.shader = load("res://cleave/fx/spatial_fx_magic_circle.gdshader")
-	shm.set_shader_parameter("tint", Color("#7fd8ff"))
-	shm.set_shader_parameter("energy", 2.2)
-	shm.set_shader_parameter("sides", 6.0)
-	shm.set_shader_parameter("seed", 4.0)
+	shm.shader = load("res://cleave/fx/shield_membrane.gdshader")
 	shield.material_override = shm
-	var hem := ShaderMaterial.new()
-	var hs := Shader.new()
-	hs.code = "shader_type spatial;\nrender_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;\nuniform float power = 1.0;\nvoid fragment() {\n\tvec2 c = UV * 2.0 - 1.0;\n\tfloat r = length(c);\n\tfloat I = 0.3 * exp(-(r - 0.92) * (r - 0.92) * 60.0) + 0.1 * (1.0 - r);\n\tI += 0.06 * (0.5 + 0.5 * sin(r * 40.0 - TIME * 6.0)) * (1.0 - r);\n\tALBEDO = vec3(0.5, 0.85, 1.0) * I * power * 2.0 * step(r, 1.0);\n}\n"
-	hem.shader = hs
-	shm.next_pass = hem
+	shield.rotation = Vector3(-PI * 0.5, 0, 0)
+	shield.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	shield.position = Vector3(0.7, -0.4, -3.7)   # in front of the mage
-	shield.scale = Vector3.ONE * 1.9
+	shield.scale = Vector3(2.3, 0.9, 2.3)
 	shield.visible = false
 	cam.add_child(shield)
 
@@ -1161,7 +1220,7 @@ func _face_cam(n: Node3D, at: Vector3, s: float) -> void:
 
 func _build_embers() -> void:
 	var p := GPUParticles3D.new()
-	p.amount = 160
+	p.amount = 45   # a few drifting from the braziers; not a snow of glitter (the sparks of a cut must read)
 	p.lifetime = 6.0
 	p.preprocess = 6.0
 	p.visibility_aabb = AABB(Vector3(-20, -2, -20), Vector3(40, 14, 40))
@@ -1224,7 +1283,7 @@ func _build_laser() -> void:
 	gm.radial_segments = 20
 	laser_glow.mesh = gm
 	var bmat := ShaderMaterial.new()
-	bmat.shader = load("res://cleave/fx/spatial_fx_beam.gdshader")
+	bmat.shader = load("res://cleave/fx/plasma_beam.gdshader")
 	laser_glow.material_override = bmat
 	for i in 3:   # circles stacked along the beam, bigger further out
 		var r := Runes.make(Color(1.0, 0.4, 0.55), 1.3, 8)
@@ -1257,10 +1316,10 @@ func _build_laser() -> void:
 	pm.scale_min = 0.6
 	pm.scale_max = 1.4
 	laser_sparks.process_material = pm
-	laser_sparks.draw_pass_1 = _spark_quad(0.08, Color(2.0, 1.2, 0.6))
+	laser_sparks.draw_pass_1 = _spark_quad(0.035, Color(2.2, 1.3, 0.55))
 	add_child(laser_sparks)
 	laser_light = OmniLight3D.new()
-	laser_light.light_color = Color(1.0, 0.45, 0.5)
+	laser_light.light_color = Color(0.85, 0.9, 1.0)
 	laser_light.light_energy = 0.0
 	laser_light.omni_range = 6.0
 	add_child(laser_light)
@@ -1287,11 +1346,18 @@ func _new_line(width: float, c: Color, taper: Curve) -> Line2D:
 
 func _build_ui() -> void:
 	var ui := CanvasLayer.new()
+	var th := Theme.new()   # one face for all the text: a book serif, quiet
+	var sf := SystemFont.new()
+	sf.font_names = PackedStringArray(["Noto Serif KR", "Nanum Myeongjo", "NanumMyeongjo", "Batang", "Georgia", "Times New Roman"])
+	sf.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+	th.default_font = sf
+	th.default_font_size = 18
+	get_tree().root.theme = th
 	add_child(ui)
 	tint = ColorRect.new()
 	tint.set_anchors_preset(Control.PRESET_FULL_RECT)
 	tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tint.color = Color(0.1, 0.07, 0.3, 0.0)
+	tint.color = Color(0.1, 0.07, 0.26, 0.0)   # Small Magic's indigo, while the world is held
 	ui.add_child(tint)
 	var taper := Curve.new()
 	taper.add_point(Vector2(0, 0.25))
@@ -1301,13 +1367,15 @@ func _build_ui() -> void:
 	line_core = _new_line(6.0, Color(1.0, 0.98, 0.9, 1.0), taper)
 	ui.add_child(line_core)
 	line_hot = _new_line(14.0, Color(1.0, 1.0, 1.0, 1.0), null)   # the part the blade has already run along
+	for l2 in [line_glow, line_core, line_hot]:   # (no glowing 2D stroke over the picture: the cut is drawn in the world)
+		l2.modulate.a = 0.0
 	ui.add_child(line_hot)
 	brush_dot = Polygon2D.new()
 	var circle := PackedVector2Array()
 	for i in 16:
-		circle.append(Vector2(cos(TAU * i / 16.0), sin(TAU * i / 16.0)) * 9.0)
+		circle.append(Vector2(cos(TAU * i / 16.0), sin(TAU * i / 16.0)) * 4.0)
 	brush_dot.polygon = circle
-	brush_dot.color = Color(1.0, 0.9, 0.5)
+	brush_dot.color = Color(IVORY.r, IVORY.g, IVORY.b, 0.85)
 	brush_dot.visible = false
 	ui.add_child(brush_dot)
 	flash = ColorRect.new()
@@ -1335,7 +1403,7 @@ func _build_ui() -> void:
 	vig.set_anchors_preset(Control.PRESET_FULL_RECT)
 	vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var vs := Shader.new()
-	vs.code = "shader_type canvas_item;\nvoid fragment() {\n\tvec2 d = UV - 0.5;\n\tfloat v = smoothstep(0.35, 0.85, length(d * vec2(1.25, 1.0)));\n\tCOLOR = vec4(0.01, 0.0, 0.03, v * 0.55);\n}\n"
+	vs.code = "shader_type canvas_item;\nvoid fragment() {\n\tvec2 d = UV - 0.5;\n\tfloat v = smoothstep(0.35, 0.85, length(d * vec2(1.25, 1.0)));\n\tCOLOR = vec4(0.0, 0.0, 0.0, v * 0.42);\n}\n"
 	var vm := ShaderMaterial.new()
 	vm.shader = vs
 	vig.material = vm
@@ -1352,6 +1420,7 @@ func _build_ui() -> void:
 	spell_bar.moves = SPELL_SHORT
 	spell_bar.colors = SPELL_COLOR
 	ui.add_child(spell_bar)
+	spell_bar.visible = false   # (one spell: no bar)
 	big = Label.new()   # the name of a spell as it goes off, upper middle, brief
 	big.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	big.offset_left = -500
@@ -1362,19 +1431,21 @@ func _build_ui() -> void:
 	big.add_theme_constant_override("outline_size", 14)
 	big.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.08, 0.9))
 	big.modulate.a = 0.0
+	big.visible = false   # (no spell name shouted over the picture)
 	ui.add_child(big)
 	# the camera picture, bottom-left and big enough to read, with the one next thing to do written over it
 	cam_frame = Panel.new()
 	var fs := StyleBoxFlat.new()
-	fs.bg_color = Color(0.067, 0.047, 0.133)
-	fs.border_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.85)
-	fs.set_border_width_all(3)
-	fs.set_corner_radius_all(14)
-	fs.shadow_color = Color(0, 0, 0, 0.45)
+	fs.bg_color = Color(0, 0, 0, 0.35)
+	fs.border_color = Color(IVORY.r, IVORY.g, IVORY.b, 0.22)
+	fs.set_border_width_all(1)
+	fs.set_corner_radius_all(18)
+	fs.shadow_color = Color(0, 0, 0, 0.3)
 	fs.shadow_size = 12
 	cam_frame.add_theme_stylebox_override("panel", fs)
 	cam_frame.clip_contents = true
 	cam_frame.visible = false
+	cam_frame.modulate.a = 0.82   # a see-through window, not a framed TV
 	ui.add_child(cam_frame)
 	preview_rect = TextureRect.new()
 	preview_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -1393,20 +1464,22 @@ func _build_ui() -> void:
 	prompt = Label.new()
 	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	prompt.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	prompt.add_theme_font_size_override("font_size", 36)
-	prompt.add_theme_constant_override("outline_size", 12)
+	prompt.add_theme_font_size_override("font_size", 22)
+	prompt.add_theme_constant_override("outline_size", 0)
 	prompt.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.08, 0.92))
-	prompt.add_theme_color_override("font_color", GOLD)
+	prompt.add_theme_color_override("font_color", IVORY)
 	var plate := StyleBoxFlat.new()
-	plate.bg_color = Color(0.067, 0.047, 0.133, 0.74)
-	plate.border_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.85)
-	plate.set_border_width_all(2)
-	plate.set_corner_radius_all(14)
+	plate.bg_color = PLATE
+	plate.border_color = Color(0, 0, 0, 0)
+	plate.set_border_width_all(0)
+	plate.set_corner_radius_all(20)
 	plate.content_margin_left = 18
 	plate.content_margin_right = 18
 	plate.content_margin_top = 4
 	plate.content_margin_bottom = 4
-	plate.shadow_color = Color(0, 0, 0, 0.5)
+	plate.shadow_color = Color(0, 0, 0, 0.25)
+	plate.content_margin_top = 7
+	plate.content_margin_bottom = 7
 	plate.shadow_size = 8
 	prompt.add_theme_stylebox_override("normal", plate)
 	ui.add_child(prompt)
@@ -1417,12 +1490,14 @@ func _build_ui() -> void:
 	help.offset_top = 150
 	help.offset_right = -24
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	help.add_theme_font_size_override("font_size", 15)
+	help.add_theme_font_size_override("font_size", 14)
+	help.add_theme_color_override("font_color", Color(IVORY.r, IVORY.g, IVORY.b, 0.85))
+	help.add_theme_constant_override("line_spacing", 4)
 	var hp := StyleBoxFlat.new()
-	hp.bg_color = Color(0.067, 0.047, 0.133, 0.78)
-	hp.border_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.6)
-	hp.set_border_width_all(1)
-	hp.set_corner_radius_all(10)
+	hp.bg_color = PLATE
+	hp.border_color = Color(0, 0, 0, 0)
+	hp.set_border_width_all(0)
+	hp.set_corner_radius_all(14)
 	hp.content_margin_left = 14
 	hp.content_margin_right = 14
 	hp.content_margin_top = 8
@@ -1435,6 +1510,11 @@ func _build_ui() -> void:
 	ui.add_child(aim_ui)
 	_build_shock(ui)
 	_build_page_hud(ui)
+	cut_ring = Control.new()
+	cut_ring.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cut_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cut_ring.draw.connect(_draw_cut_ring)
+	ui.add_child(cut_ring)
 	_page_hud(BOOK[book_page], 0.0)
 	cut_rect = ColorRect.new()
 	cut_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -2053,51 +2133,24 @@ func _punch_input(out: Dictionary, rdt: float, seen: Dictionary) -> void:
 	out["fists_open"] = fists.is_empty() and seen.size() >= 1 and not out.get("punch", false)
 
 ## Scripted run for headless checks: aim, draw a curve across the pillars, let go, then a laser.
+## The demo: the slash only. Each one: three fingers (time slows), a line drawn across what stands, the hand opened
+## (the cut). Between them the mage turns to face more of the town.
+const SLASH_DEMO := [[0.3, Vector2(0.06, 0.44), Vector2(0.94, 0.4), 0.05], [4.6, Vector2(0.12, 0.2), Vector2(0.88, 0.62), 0.03],
+	[9.2, Vector2(0.05, 0.47), Vector2(0.95, 0.5), 0.06], [13.6, Vector2(0.75, 0.12), Vector2(0.3, 0.7), 0.02], [18.2, Vector2(0.04, 0.38), Vector2(0.96, 0.46), 0.04]]
 func _autoplay_input(vp: Vector2) -> Dictionary:
 	var out := {"open": 0, "pinch": false, "pinch_side": "auto", "brush": Vector2.ZERO, "laser": false, "laser_at": Vector2.ZERO, "info": "auto"}
-	if auto_t < 0.5:
-		out["open"] = 1
-	elif auto_t < 1.5:
-		out["pinch"] = true
-		var k := (auto_t - 0.5) / 1.0
-		out["brush"] = Vector2(lerpf(0.1, 0.9, k), 0.45 + sin(k * TAU) * 0.08) * vp   # a wave, not a line
-	elif auto_t > 4.0 and auto_t <= 5.0:
-		out["charge"] = clampf((auto_t - 4.0) / CHARGE_FULL, 0.0, 1.0)
-		out["charge_at"] = Vector2(0.6, 0.6) * vp
-	elif auto_t > 5.0 and auto_t < 6.2:
-		out["laser"] = true
-		for b in get_tree().get_nodes_in_group("cuttable"):   # aim at something still standing
-			if (b as RigidBody3D).freeze and not cam.is_position_behind(b.global_position):
-				out["laser_at"] = cam.unproject_position(b.global_position)
-				break
-	# big spells, one after another
-	out["raised"] = auto_t > 7.6 and auto_t < 8.3
-	out["lowered"] = auto_t >= 8.3 and auto_t < 8.7
-	out["fists2"] = auto_t > 9.6 and auto_t < 10.7
-	# conflicts: palms together while the beam gathers (must not raise the shield); open hands while the fists gather
-	# (must not either); the ring held over a fist pair (the beam, never the punches)
-	if auto_t > 4.0 and auto_t < 5.0:
-		out["ult_pray"] = true
-		out["open"] = 2
-	if auto_t > 9.9 and auto_t < 10.4:
-		out["open"] = 2
-	out["fist_ats"] = [vp * Vector2(0.42, 0.62), vp * Vector2(0.58, 0.62)]
-	for at in [10.9, 11.15, 11.4, 11.65]:
-		if auto_t >= at and auto_t < at + 0.05:
-			out["punch"] = true
-			out["punch_at"] = vp * Vector2(0.45 + 0.1 * float(int(at * 4.0) % 2), 0.55)
-	out["clasp_at"] = vp * 0.5
-	out["meteor_palm"] = auto_t > 12.0 and auto_t <= 12.6
-	out["crossed"] = auto_t > 12.6 and auto_t < 16.3
-	out["star_at"] = vp * Vector2(0.55, 0.22)
-	out["spread"] = auto_t >= 16.3 and auto_t < 16.7
-	# a passing palm in the middle of the earth motion: must NOT start the shield
-	if auto_t > 8.0 and auto_t < 8.6:
-		out["open"] = 2
-	if auto_t > 18.0 and auto_t < 18.9:   # and a real shield at the end
-		out["open"] = 2
-	out["x_cross"] = auto_t > 20.0 and auto_t < 21.0
-	out["x_spread"] = auto_t >= 21.0 and auto_t < 21.4
+	for s in SLASH_DEMO:
+		var lt: float = auto_t - s[0]
+		if lt < 0.0 or lt > 1.6:
+			continue
+		if lt < 0.45:
+			out["open"] = 1
+		elif lt < 1.35:
+			out["pinch"] = true
+			var k := (lt - 0.45) / 0.9
+			var a: Vector2 = s[1]
+			var b: Vector2 = s[2]
+			out["brush"] = (a.lerp(b, k) + Vector2(0, sin(k * PI * 2.0) * s[3])) * vp
 	return out
 
 # ================= frame =================
@@ -2107,17 +2160,24 @@ func _process(delta: float) -> void:
 	last_us = now
 	if autoplay:
 		auto_t += rdt
+		if "--villagetest" in OS.get_cmdline_user_args():
+			_village_test(auto_t - rdt, auto_t)
 		if "--fxtest" in OS.get_cmdline_user_args():   # a still look at single spells: bind, then pillars, then the ward
 			_fx_test(auto_t - rdt, auto_t)
 		for a in OS.get_cmdline_user_args():   # --shots=<dir>: a picture of the screen every 0.75 s, to look at
-			if a.begins_with("--shots=") and int(auto_t / _shot_dt()) != shot_i:
+			if a.begins_with("--shots=") and int(auto_t / _shot_dt()) != shot_i and auto_t < _shot_to():
 				shot_i = int(auto_t / _shot_dt())
 				get_viewport().get_texture().get_image().save_png(a.substr(8).path_join("shot_%03d.png" % shot_i))
 		if auto_t > 23.0:
-			print("CLEAVE_CONFLICTS %s" % ("OK" if casts.get("shield", 0) == 1 and casts.get("earth", 0) == 1 and casts.get("meteor", 0) == 1 else "FAIL"))
-			print("CLEAVE_AUTOPLAY punches=%d cuts=%d laser_hits=%d pieces=%d power=%.2f casts=%s" % [punch_fired, cuts, laser_hits, get_tree().get_nodes_in_group("cuttable").size(), laser_power, str(casts)])
+			var others := 0
+			for k in casts.keys():
+				if k != "slow" and k != "slash":
+					others += casts[k]
+			print("CLEAVE_SLASH %s slashes=%d cuts=%d house_cuts=%d other_spells=%d pieces=%d" % ["OK" if casts.get("slash", 0) >= 4 and house_cuts >= 1 and others == 0 else "FAIL", casts.get("slash", 0), cuts, house_cuts, others, get_tree().get_nodes_in_group("cuttable").size()])
 			get_tree().quit()
 	last_rdt = rdt
+	if village != null:
+		village.step(delta)
 	if "--perf" in OS.get_cmdline_user_args():   # once a second: frame rate and where the time goes
 		perf_t += rdt
 		perf_n += 1
@@ -2140,7 +2200,8 @@ func _process(delta: float) -> void:
 	_step_shock(rdt)
 	_step_cutfx(rdt)
 	_step_quality(rdt)
-	var inp := _arbitrate(_read_input(rdt), rdt)
+	var raw := _read_input(rdt)   # still read: it keeps track of the hands (their shapes, where the finger is)
+	var inp := _arbitrate(raw, rdt)   # the hand gestures again (three fingers: slow, draw, open: cut); only the slash is left
 	last_info = inp.get("info", "")
 	_step_aim(rdt)
 	_step_mage(rdt, inp)
@@ -2345,14 +2406,15 @@ func _step_blade(rdt: float) -> void:
 		if cut_seg >= cut_path.size() - 1:
 			_lay_seam(cut_path)
 			_impact(1.0, 0.05)
-			if quality >= 1 and cut_mat != null:   # Small Magic's instant: twelve held thirtieths, the world stopped
+			_air_cut(cut_path)   # a real cut: the air sheared along it, dust and grit thrown up under it
+			if true:   # Small Magic's instant: indigo and gold, the dark with slivers, back through gold
 				var vpc := get_viewport().get_visible_rect().size
 				var ca: Vector2 = cut_path[0] / vpc
 				var cb: Vector2 = cut_path[cut_path.size() - 1] / vpc
 				cut_mat.set_shader_parameter("cut_line", Vector4(ca.x, ca.y, cb.x, cb.y))
 				cut_mat.set_shader_parameter("size", vpc)
 				cutfx_t = 0.0
-				hitstop = maxf(hitstop, 0.42)
+				hitstop = maxf(hitstop, 0.42)   # the instant is held: its holding is its weight
 			fov = BASE_FOV - PUNCH
 			fov_target = BASE_FOV
 			shake = 1.0
@@ -2439,14 +2501,14 @@ func _step_ui(inp: Dictionary) -> void:
 	var flash_a := 0.0
 	match state:
 		State.AIM, State.DRAW:
-			tint_a = 0.28
+			tint_a = 0.28   # (Small Magic: the world held, dimmed toward indigo while the line is drawn)
 		State.CUT:
-			tint_a = 0.55 if after_t < 0.0 else maxf(0.0, 0.55 - after_t * 1.2)
+			tint_a = 0.0 if cutfx_t < 0.4 else (0.55 if after_t < 0.0 else maxf(0.0, 0.55 - after_t * 1.2))   # (none under the instant: its two colours are made from the day itself)
 			if cut_t < FLASH_T:
 				flash_a = 0.8
 			elif after_t >= 0.0:
 				flash_a = maxf(0.0, 0.7 - after_t * 4.0)
-	tint.color.a = lerpf(tint.color.a, maxf(tint_a, dark), 0.35)
+	tint.color.a = 0.0 if (state == State.CUT and cutfx_t < 0.4) else lerpf(tint.color.a, maxf(tint_a, dark), 0.35)
 	white *= exp(-7.0 * last_rdt)
 	flash.color.a = maxf(flash_a, white)
 	ink = maxf(0.0, ink - last_rdt)
@@ -2454,9 +2516,9 @@ func _step_ui(inp: Dictionary) -> void:
 	# colour drains while time is slow (and while a big spell darkens the day)
 	var sat := 1.0
 	if state == State.AIM or state == State.DRAW:
-		sat = 0.3
+		sat = 0.55
 	elif state == State.CUT and after_t < HANG:
-		sat = 0.45
+		sat = 1.0
 	sat = minf(sat, 1.0 - dark * 0.8)
 	env.adjustment_saturation = lerpf(env.adjustment_saturation, sat, clampf(last_rdt * 10.0, 0.0, 1.0))
 	_step_gauge()
@@ -2464,10 +2526,10 @@ func _step_ui(inp: Dictionary) -> void:
 	# the camera picture: bottom-left, a quarter of the screen wide; the prompt just above it
 	var vp := get_viewport().get_visible_rect().size
 	var asp: float = cam_src.aspect if cam_src != null and cam_src.aspect > 0.0 else 4.0 / 3.0
-	var fh := vp.y * (0.4 if cam_big else 0.25)
+	var fh := vp.y * (0.36 if cam_big else 0.2)
 	var fw := fh * asp
 	var margin := vp.x * 0.016
-	cam_frame.visible = cam_src != null
+	cam_frame.visible = cam_src != null or ui_preview
 	cam_frame.size = Vector2(fw, fh)
 	cam_frame.position = Vector2(margin, vp.y - fh - margin)
 	if cam_frame.visible:
@@ -2480,7 +2542,7 @@ func _step_ui(inp: Dictionary) -> void:
 		preview_rect.texture = cam_src.preview
 	help_t -= last_rdt
 	help.modulate.a = clampf(help_t / 2.0, 0.0, 1.0)
-	help.text = "마법 동작   (H 숨기기/보기)\n🖐🖐 양손 펴기 → 방패\n🤟 엄지·검지·중지 → 슬로모션 → 🤟 그대로 긋고 🖐 손 펴기 → 참격\n🙏 합장(기 모으기) → 양손 동그라미 → 레이저 빔\n✊✊ 두 주먹 꽉 쥐기 → 내지를 때마다 한 발 (4발) → 권격\n🖐 머리 위 손바닥 → ✊ 주먹(별 잡기) → 내리찍기 → 메테오\n✊✊ 두 주먹 머리 위 → 한번에 내리기 → 바위 기둥\n🙅 팔 X자 교차 → 활짝 벌리기 → 속박\n🦸 양손을 허리 옆 아래로 펴서 밀기 → 날기 · 양팔 활짝 → 상승 · 양손 앞으로 → 뒤로 · 한 손 → 옆으로 돌며 비켜 날기\n📖 왼손을 옆으로 휙 쓸기 → 책장 넘기기 (왼쪽 = 다음, 오른쪽 = 이전) · 펼친 장의 마법만 나가요\n\n키보드: 1~7 책장 · WASD 날기 · Shift 상승 · ←→ 회전 · Space 슬로 · 마우스로 선 · B 방패 · F/L 레이저\nP 주먹 모으기 · J 내지르기 · M 메테오 · E 바위 · V 속박 · R 다시\nC 쿨타임 (%s) · I 인식 정보 (%s) · Tab 카메라 크기 · G 마법사 · K 그래픽 품질" % [
+	help.text = "참격\n\n오른손 엄지 · 검지 · 중지를 펴면 시간이 느려집니다\n그 손 그대로 움직여 선을 긋고, 손을 펴면 벱니다\n주먹을 쥐면 취소\n\n왼손 검지로 가리키는 쪽으로 걷기\n왼손을 옆으로 쓸면 책장 넘기기\n\nSpace · 마우스로 긋기   WASD 걷기   R 다시   H 숨기기\nC 쿨타임 (%s)   I 인식 정보 (%s)   Tab 카메라 크기   K 그래픽   T 시간" % [
 		"끔" if dev_mode else "켬", "보임" if show_dbg else "숨김"]
 	dbg.visible = show_dbg
 	if show_dbg:
@@ -2503,7 +2565,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		show_dbg = not show_dbg
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_TAB:
 		cam_big = not cam_big
-	if e is InputEventKey and e.pressed and not e.echo and e.keycode >= KEY_1 and e.keycode <= KEY_7 and caster == "":
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_1 and caster == "":
 		var np: int = e.keycode - KEY_1
 		if np != book_page:
 			var dir := 1.0 if np > book_page else -1.0
@@ -2566,6 +2628,48 @@ func _cut_segment(a2: Vector2, b2: Vector2) -> void:
 		pieces += 1
 		cuts += 1
 		_split(body, mi, eye, n, stroke_no)
+	# the town's houses too: one the sheet goes through is taken out of the town and cut like anything else
+	if village != null:
+		if house_stroke != stroke_no:
+			house_stroke = stroke_no
+			house_in_stroke = 0
+		var took := 0
+		for e in village.standing_boxes(eye, REACH):
+			var box: AABB = e[1]
+			var c := box.get_center()
+			var r := box.size.length() * 0.5
+			var dist := n.dot(c - eye)
+			if absf(dist) > r * 0.8:
+				continue
+			var on := (c - eye) - n * dist
+			if on.length() > REACH or on.length() < 1.0:
+				continue
+			var d := on.normalized()
+			if d.angle_to(da) + d.angle_to(db) > wedge + 2.0 * atan2(r * 0.7, on.length()):
+				continue
+			if took >= 2 or house_in_stroke >= [2, 4, 6][quality] or pieces + 2 > MAX_PIECES:
+				break
+			var got: Dictionary = village.take(e[0])
+			if got.is_empty():
+				continue
+			took += 1
+			pieces += 2
+			cuts += 1
+			house_cuts += 1
+			house_in_stroke += 1
+			var hb := RigidBody3D.new()
+			hb.freeze = true
+			hb.mass = 40.0
+			hb.set_meta("building", true)
+			hb.set_meta("stroke_dir", (db - da).normalized())
+			var hm := MeshInstance3D.new()
+			hm.name = "Mesh"
+			hm.mesh = got["mesh"]
+			hm.material_override = _house_mat(got["color"])
+			hb.add_child(hm)
+			add_child(hb)
+			hb.global_transform = got["xf"]
+			_split(hb, hm, eye, n, stroke_no, 0.0)
 
 ## Cut one body along the sheet (eye, normal n) into two dynamic halves, using CSG intersection.
 func _split(body: RigidBody3D, mi: MeshInstance3D, eye: Vector3, n: Vector3, born: int, push := 2.0) -> void:
@@ -2615,8 +2719,27 @@ func _split(body: RigidBody3D, mi: MeshInstance3D, eye: Vector3, n: Vector3, bor
 		half.add_to_group("cuttable")
 		add_child(half)
 		half.global_transform = csg_xf
-		half.linear_velocity = lin + n * side * push + Vector3.UP * 3.0
-		half.angular_velocity = Vector3(randf_range(-2, 2), randf_range(-2, 2), randf_range(-2, 2))
+		if body.has_meta("building"):   # a house: what is below the cut stands; what is above slides off down the cut face
+			var upper := (n * side).y > 0.0
+			half.mass = 40.0
+			half.set_meta("building", true)
+			if not upper:
+				half.freeze = true
+			else:
+				var down_slope := (Vector3.DOWN - n * n.dot(Vector3.DOWN))
+				var along: Vector3 = body.get_meta("stroke_dir", Vector3.ZERO)
+				along = (along - n * n.dot(along)).normalized()   # the way the blade went, in the cut face
+				half.linear_velocity = Vector3.UP * 5.5 + along * 1.2   # (Small Magic: what was above the cut is thrown up off it, and hangs while time is slow)
+				half.angular_velocity = Vector3(randf_range(-0.4, 0.4), randf_range(-0.3, 0.3), randf_range(-0.4, 0.4))
+				var slick := PhysicsMaterial.new()
+				slick.friction = 0.12
+				half.physics_material_override = slick
+				half.set_meta("slide", true)
+			half.set_meta("cut_t", vote_clock)
+		else:
+			half.linear_velocity = lin + n * side * push + Vector3.UP * 3.0
+		if not body.has_meta("building"):
+			half.angular_velocity = Vector3(randf_range(-2, 2), randf_range(-2, 2), randf_range(-2, 2))
 	body.queue_free()
 
 ## The seam of light, left in the world along the whole drawn path (LAY m before the eye).
@@ -2637,7 +2760,7 @@ func _lay_seam(path: PackedVector2Array) -> void:
 		var a := pts[maxi(i - 1, 0)]
 		var b := pts[mini(i + 1, pts.size() - 1)]
 		var side := (b - a).cross(to_eye).normalized()
-		var w := 0.06 * (0.25 + 0.75 * float(i) / (pts.size() - 1))
+		var w := 0.05 * (0.25 + 0.75 * float(i) / (pts.size() - 1))   # the seam of gold light (Small Magic)
 		im.surface_set_color(Color(1.0, 0.85, 0.5, 1.0))
 		im.surface_add_vertex(pts[i] + side * w)
 		im.surface_set_color(Color(1.0, 0.85, 0.5, 1.0))
@@ -2685,7 +2808,9 @@ func _gesture_label(inp: Dictionary) -> String:
 func _arbitrate(inp: Dictionary, rdt: float) -> Dictionary:
 	vote_clock += rdt
 	var label := _gesture_label(inp)
-	if cam_src != null:   # with the webcam only the loaded spell can be cast
+	if label != "slow":   # the slash is the only spell now: every other pose is nothing
+		label = "none"
+	if false:   # (one page only: the slash)
 		label = BOOK[book_page] if _gesture_ok(inp, BOOK[book_page]) else "none"
 	votes.append([vote_clock, label])
 	while not votes.is_empty() and votes[0][0] < vote_clock - VOTE_WINDOW:
@@ -2793,47 +2918,31 @@ func _sfx(name: String) -> void:
 func _cast_fx(k: String) -> void:
 	_sfx("cast_" + k)
 	cast_zoom = 1.0
-	if wizard != null and quality >= 1:   # runes rise round the mage's feet as the spell goes (Small Magic)
+	if false:   # (no rune embers at the feet any more: realistic look)
 		SmallMagicFx.rune_embers(self, wizard.global_position + Vector3.UP * 0.05, 1.1, SPELL_COLOR.get(k, Color(1, 0.8, 0.6)), 0.6, [0.4, 0.7, 1.0][quality])
 	casts[k] = casts.get(k, 0) + 1
 	if log_on:
 		_log("%s  발동: %s   | 후보 %s | 손 %s" % [Time.get_time_string_from_system(), SPELL_LONG.get(k, k), vote_text, last_info])
 	var c: Color = SPELL_COLOR[k]
 	_say("%s %s!" % [SPELL_ICON[k], SPELL_LONG[k]], c)
-	burst.color = Color(c.r, c.g, c.b, 0.4)
+	burst.color = Color(c.r, c.g, c.b, 0.0)   # no coloured screen flash
 	var tw := create_tween()
 	tw.set_ignore_time_scale(true)
 	tw.tween_property(burst, "color:a", 0.0, 0.6)
 	shake = maxf(shake, 0.5)
 
 func _shield_pop() -> void:
-	shield.scale = Vector3.ONE * 0.4
+	shield.scale = Vector3(0.6, 0.3, 0.6)
 	var tw := create_tween()
 	tw.set_ignore_time_scale(true)
-	tw.tween_property(shield, "scale", Vector3.ONE * 1.9, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(shield, "scale", Vector3(2.3, 0.9, 2.3), 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_impact(0.3, 0.0, false)
 	var m := shield.material_override as ShaderMaterial   # it is written round from its rim, flashing, then settles
 	var tw2 := create_tween()
 	tw2.set_ignore_time_scale(true)
 	tw2.tween_method(func(k: float):
 		m.set_shader_parameter("reveal", k)
-		m.set_shader_parameter("flash", 1.0 - k), 0.0, 1.0, 0.35)
-	var ripple := MeshInstance3D.new()   # a ring of light running out from it
-	var tm := TorusMesh.new()
-	tm.inner_radius = 0.95
-	tm.outer_radius = 1.0
-	ripple.mesh = tm
-	var rm := _glow_mat(Color(0.5, 0.85, 1.0, 0.9), 3.0)
-	ripple.material_override = rm
-	ripple.rotation = Vector3(PI * 0.5, 0, 0)
-	ripple.position = shield.position
-	ripple.scale = Vector3.ONE * 0.6
-	cam.add_child(ripple)
-	var tw3 := create_tween()
-	tw3.set_ignore_time_scale(true)
-	tw3.tween_property(ripple, "scale", Vector3.ONE * 3.5, 0.45).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-	tw3.parallel().tween_property(rm, "albedo_color:a", 0.0, 0.45)
-	tw3.tween_callback(ripple.queue_free)
+		m.set_shader_parameter("hit", 1.0 - k), 0.0, 1.0, 0.45)
 
 ## What the camera sees, drawn over the webcam picture: arms, each hand's bones (white when pinching, warm when
 ## pointing, the spell's colour while it is cast, over a dark outline so they show on a pale wall), the brush point,
@@ -2901,32 +3010,32 @@ func _step_gauge() -> void:
 			if lead != "none" and lead_share > 0.25 and rest_t <= 0.0:
 				shown = lead
 				prog = lead_share / VOTE_SHARE
-				text = "%s %s ..." % [SPELL_ICON[lead], SPELL_LONG[lead]]
+				text = ""
 			elif cam_src != null and cam_hands.is_empty():
 				text = "손을 카메라에 보여 주세요"
-			elif cam_src != null:
+			elif cam_src != null or ui_preview:
 				var k: String = BOOK[book_page]
-				text = "📖 %s 장전 — %s  ·  왼손 휙 = 책장 넘기기" % [SPELL_LONG[k], SPELL_SHORT[k]]
+				text = "오른손 세 손가락을 펴서 시간을 늦추세요" if k == "slow" else SPELL_LONG[k]
 			else:
-				text = "Space · 마우스 · 키보드로 마법 · WASD 날기 · Shift 상승 (H 도움말)"
+				text = ""
 		"shield":
 			text = "방패! 손을 내리면 꺼져요" if shield_on else "양손을 편 채로 잠깐"
 			prog = 1.0 if shield_on else shield_t / SHIELD_ON
 		"slow":
 			match state:
 				State.AIM:
-					text = "🤟 세 손가락 그대로 움직여 선을 그어요"
+					text = "그대로 움직여 벨 선을 그으세요"
 					prog = 1.0
 				State.DRAW:
 					shown = "slash"
-					text = "그대로 긋고, 손을 활짝 펴면 베어요 (주먹 = 취소)"
+					text = "손을 펴면 벱니다  ·  주먹은 취소"
 					prog = clampf(_path_length(stroke) / (get_viewport().get_visible_rect().size.x * 0.4), 0.0, 1.0)
 				State.CUT:
 					shown = "slash"
-					text = "참격!"
+					text = ""
 					prog = 1.0
 				_:
-					text = "엄지·검지·중지를 펴요"
+					text = "엄지 · 검지 · 중지"
 					prog = aim_t / AIM_ON
 		"laser":
 			if laser_on:
@@ -2980,9 +3089,11 @@ func _step_gauge() -> void:
 		"bind":
 			text = "지금! 양팔을 활짝 벌려요" if bind_window > 0.0 else "팔을 X자로 교차한 채 잠깐"
 			prog = 1.0 if bind_window > 0.0 else bind_t / BIND_HOLD
-	if text != prompt.text:   # rewritten only when it changes (no flicker)
+	if text != prompt.text and text != "":   # rewritten only when it changes (no flicker); an empty one fades the last out
 		prompt.text = text
-	prompt.visible = text != "" and _words()
+	var want_a := 1.0 if (text != "" and _words()) else 0.0   # soft in and out, never a pop
+	prompt.modulate.a = move_toward(prompt.modulate.a, want_a, last_rdt * 3.0)
+	prompt.visible = prompt.modulate.a > 0.01
 	spell_bar.words = _words()
 	var pc := GOLD
 	if caster != "":
@@ -3361,9 +3472,9 @@ func _step_big(inp: Dictionary, rdt: float) -> void:
 		Runes.spin(meteor_rune, rdt * (0.8 + 4.0 * mk2))
 		Runes.set_alpha(meteor_rune, 0.3 + 0.7 * mk2)
 	_step_star(inp, rdt)
-	dark = maxf(0.32 * k, 0.5 * mk2)
+	dark = maxf(0.18 * k, 0.25 * mk2)
 	if meteor_falling:
-		dark = 0.6
+		dark = 0.3
 	_step_bind_aim()
 	# --- bind: arms crossed in an X a moment, then flung apart ---
 	if inp.get("x_cross", false) and bind_window <= 0.0:
@@ -3506,7 +3617,7 @@ func _cast_bind() -> void:
 	if target == null:   # nothing there: the circle opens on the ground where it aims, and the chains find nothing
 		var at := _aim_point(aim_screen)
 		at.y = 0.04
-		_flare_rune(Runes.make(c, 1.2), at, 2.0)
+		SmallMagicFx.chips(self, at, 6)   # the chains strike bare ground
 		SmallMagicFx.spark_burst(self, at + Vector3.UP * 0.3, Color(1.0, 0.85, 0.45), 0.6, 40, 4.0)
 		return
 	_bind_one(target, c, 0.0)
@@ -3527,7 +3638,7 @@ func _bind_one(body: RigidBody3D, c: Color, delay: float) -> void:
 	fx.top_level = true
 	add_child(fx)
 	var gold := Color(1.0, 0.82, 0.4)
-	var link_mat := _glow_mat(Color(gold.r, gold.g, gold.b, 1.0), 3.5)
+	var link_mat := _iron_mat()   # forged iron: metal, a little worn, no light of its own
 	if bind_torus == null:   # one link shape shared by all chains
 		bind_torus = TorusMesh.new()
 		bind_torus.inner_radius = 0.07
@@ -3558,7 +3669,7 @@ func _bind_one(body: RigidBody3D, c: Color, delay: float) -> void:
 	tm.rings = 48
 	tm.ring_segments = 6
 	ring.mesh = tm
-	ring.material_override = _glow_mat(Color(c.r, c.g, c.b, 0.9), 2.0)
+	ring.material_override = link_mat   # the lock: an iron band
 	ring.visible = false
 	ring.name = "Lock"
 	fx.add_child(ring)
@@ -3567,10 +3678,12 @@ func _bind_one(body: RigidBody3D, c: Color, delay: float) -> void:
 	add_child(seal)
 	seal.scale = Vector3.ONE * 0.001
 	e["seal"] = seal
+	seal.visible = false   # (no glowing seal or circle: realistic look)
 	var rn := Runes.make(c, 2.5)
 	add_child(rn)
 	rn.global_position = ground
 	rn.scale = Vector3.ONE * r * 2.4
+	rn.visible = false
 	var column := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 1.0
@@ -3589,6 +3702,7 @@ func _bind_one(body: RigidBody3D, c: Color, delay: float) -> void:
 	column.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	fx.add_child(column)
 	e["column"] = column
+	column.visible = false
 	e["fx"] = fx
 	e["rune"] = rn
 	e["lift"] = body.global_position.y + 0.5
@@ -3683,8 +3797,8 @@ func _step_bound(rdt: float) -> void:
 		Runes.spin(rn, rdt * 1.5)
 		if vote_clock > e["until"]:   # let go: the chains break, and fall to light
 			b.remove_meta("bound")
-			_flare_rune(rn, rn.global_position, rn.scale.x)
-			_flare_rune(seal, seal.global_position, seal.scale.x)
+			rn.queue_free()
+			seal.queue_free()
 			for ch in e["chains"]:
 				var links: Array = ch["links"]
 				for j in range(0, links.size(), 5):
@@ -4154,9 +4268,8 @@ func _cast_earth() -> void:
 func _earth_crack(from: Vector3, dir: Vector3, length: float, secs: float) -> void:
 	var side := dir.cross(Vector3.UP).normalized()
 	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_color = Color(1.0, 0.62, 0.25)
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(0.035, 0.03, 0.028)   # a real fissure: a dark split in the stone, dust breathing out of it
+	m.roughness = 1.0
 	var root := Node3D.new()
 	add_child(root)
 	var n := int(length / 0.45)
@@ -4172,7 +4285,7 @@ func _earth_crack(from: Vector3, dir: Vector3, length: float, secs: float) -> vo
 			var step := (bd + side * randf_range(-0.6, 0.6)).normalized() * 0.45
 			var seg := MeshInstance3D.new()
 			var bx := BoxMesh.new()
-			bx.size = Vector3(0.06 if b == 0 else 0.035, 0.02, step.length() + 0.04)
+			bx.size = Vector3(0.11 if b == 0 else 0.05, 0.015, step.length() + 0.04)
 			seg.mesh = bx
 			seg.material_override = m
 			seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -4183,16 +4296,23 @@ func _earth_crack(from: Vector3, dir: Vector3, length: float, secs: float) -> vo
 			var tw := seg.create_tween()
 			tw.tween_interval(secs * float(off + s) / maxf(n, 1))
 			tw.tween_callback(seg.show)
+			if s % 3 == 0 and quality >= 1:
+				var dq := q
+				tw.tween_callback(func():
+					var du := SmallMagicFx.emit(self, dq + Vector3.UP * 0.05, 2, {"amount": 5, "life": 1.8, "size": Vector2(0.5, 1.3), "colour": Color(0.4, 0.36, 0.31), "alpha": 0.55, "speed": Vector2(0.3, 1.0), "dir": Vector3.UP, "spread": 30.0, "extents": Vector3(0.2, 0.02, 0.2)})
+					SmallMagicFx._stop_after(du, 0.1))
 			q += step
 	var fade := create_tween()
 	fade.tween_interval(secs + 0.2)
-	fade.tween_property(m, "albedo_color", Color(0.12, 0.08, 0.06, 1.0), 0.8)
+	fade.tween_interval(0.8)
 	fade.tween_interval(2.0)
 	fade.tween_property(m, "albedo_color:a", 0.0, 1.0)
 	fade.tween_callback(root.queue_free)
 ## A pillar breaking out of the ground: dust, and whatever stands there is broken and thrown up.
 func _earth_hit(at: Vector3, h: float, dir := Vector3.ZERO, qk := 1.0) -> void:
 	SmallMagicFx.spray(self, at, 1.6, dir, qk)
+	if village != null:   # a pillar coming up under a house breaks it from below
+		village.blast(at, 2.4, 0.9)
 	for node in get_tree().get_nodes_in_group("cuttable"):
 		var body := node as RigidBody3D
 		var flat := Vector2(body.global_position.x - at.x, body.global_position.z - at.z)
@@ -4491,78 +4611,31 @@ func _kick(p: float) -> void:
 
 ## A blast at `center`: flash, shock sphere, sparks, light; breaks what is near and throws everything in reach.
 func _explode(center: Vector3, radius: float, power: float, c: Color) -> void:
+	if village != null:   # the town takes it too: a punch knocks a cottage down, the meteor flattens a quarter
+		village.blast(center, radius, power)
 	_impact(1.0 + power, 0.06 + 0.06 * power, true, center)
-	SmallMagicFx.fire_blast(self, center + Vector3.UP * 0.3, radius * (0.3 if radius >= 8.0 else 0.7), [0.4, 0.7, 1.0][quality])   # the big ones are the fire ball's
-	SmallMagicFx.fire_ring(self, center, radius * 0.9, 1.4, [0.4, 0.7, 1.0][quality])
-	if radius >= 8.0 and c == Color(1.0, 0.5, 0.15):   # the great fire ball of Small Magic's Explosion: the meteor only
-		SmallMagicFx.fireball(self, center, radius / 14.0 * 0.75, 2.5, [14, 24, 36][quality])
-		# what is left (as in Small Magic): the ground burning on in patches and black smoke climbing for seconds
-		SmallMagicFx.fire_ring(self, center, radius * 0.55, 6.0, [0.4, 0.7, 1.0][quality])
-		var sm := SmallMagicFx.emit(self, center + Vector3.UP * 0.5, 2, {"amount": int(40 * [0.4, 0.7, 1.0][quality]), "life": 4.5, "size": Vector2(1.6, 4.5), "colour": Color(0.09, 0.08, 0.09), "alpha": 0.9, "speed": Vector2(1.5, 3.0), "dir": Vector3.UP, "spread": 18.0, "extents": Vector3(radius * 0.4, 0.2, radius * 0.4), "stream": 1.0})
-		SmallMagicFx._stop_after(sm, 6.0)
-	_ground_ring(center, radius * 1.8, c)
+	# realistic: a ray-marched fireball that cools into a smoke column, a dust skirt along the ground, rock thrown out,
+	# a heat-wave ring in the air, and a short warm light. No neon shells or coloured spheres.
+	var big := radius >= 8.0
+	var fq: float = [0.45, 0.7, 1.0][quality]
+	_volume_fire(center + Vector3.UP * radius * 0.15, radius * (0.55 if big else 0.45), 1.0, (5.0 if big else 2.6), 0.0)
+	if big:   # the mushroom: a second hotter mass rising and a smoke column climbing for seconds
+		_volume_fire(center + Vector3.UP * radius * 0.35, radius * 0.4, 1.2, 6.5, radius * 0.9)
+		if quality >= 2:
+			_volume_fire(center + Vector3.UP * radius * 0.2, radius * 0.6, 0.0, 9.0, radius * 0.5)
+	var dust := SmallMagicFx.emit(self, center + Vector3.UP * 0.3, 2, {"amount": int(46 * fq), "life": 3.2, "size": Vector2(1.2, radius * 0.45 + 1.5), "colour": Color(0.36, 0.32, 0.27), "alpha": 0.75, "speed": Vector2(radius * 0.9, radius * 1.6), "dir": Vector3.UP, "spread": 88.0, "extents": Vector3(radius * 0.2, 0.1, radius * 0.2)})
+	SmallMagicFx._stop_after(dust, 0.2)
+	_debris_spray(center, radius, int((26 if big else 12) * fq + 4))
 	_scorch(center, radius * 0.55)
-	var core := MeshInstance3D.new()   # the white-hot heart, quick
-	var cs := SphereMesh.new()
-	cs.radius = 1.0
-	cs.height = 2.0
-	core.mesh = cs
-	var cmat := _glow_mat(Color(1.0, 0.95, 0.85, 1.0), 5.0)
-	core.material_override = cmat
-	add_child(core)
-	core.global_position = center + Vector3.UP * 0.5
-	core.scale = Vector3.ONE * 0.2
-	var tc := create_tween()
-	tc.set_ignore_time_scale(true)
-	tc.tween_property(core, "scale", Vector3.ONE * radius * 0.35, 0.12).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-	tc.tween_property(cmat, "albedo_color:a", 0.0, 0.35)
-	tc.tween_callback(core.queue_free)
-	var fb := MeshInstance3D.new()   # the fireball: noise fire swelling, rising, cooling to red, gone
-	var fs := SphereMesh.new()
-	fs.radius = 1.0
-	fs.height = 2.0
-	fs.radial_segments = 40
-	fs.rings = 20
-	fb.mesh = fs
-	var fm := ShaderMaterial.new()
-	fm.shader = FIRE_SHADER
-	fm.set_shader_parameter("heat", 1.4)
-	fm.set_shader_parameter("wobble", 0.18)
-	fb.material_override = fm
-	fb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(fb)
-	fb.global_position = center + Vector3.UP * radius * 0.12
-	fb.scale = Vector3.ONE * 0.3
-	var tf := create_tween()
-	tf.set_ignore_time_scale(true)
-	tf.tween_property(fb, "scale", Vector3.ONE * radius * 0.4, 0.3).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-	tf.parallel().tween_property(fb, "position:y", fb.position.y + radius * 0.3, 1.0)
-	tf.parallel().tween_method(func(a: float): fm.set_shader_parameter("heat", a), 1.4, 0.2, 1.0)
-	tf.parallel().tween_method(func(a: float): fm.set_shader_parameter("alpha", a), 1.0, 0.0, 0.8).set_delay(0.25)
-	tf.tween_callback(fb.queue_free)
-	_smoke(center, radius)
-	_burst(center, c, 1.0 + power, int(120 + 120 * power), 9.0 + 6.0 * power)
-	var shock := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 1.0
-	sm.height = 2.0
-	shock.mesh = sm
-	var sm_mat := _glow_mat(Color(c.r, c.g, c.b, 0.5), 2.0)
-	shock.material_override = sm_mat
-	add_child(shock)
-	shock.global_position = center
-	shock.scale = Vector3.ONE * 0.2
 	var l := OmniLight3D.new()
-	l.light_color = c
-	l.light_energy = 14.0 * (0.6 + power)
-	l.omni_range = radius * 2.0
+	l.light_color = Color(1.0, 0.62, 0.3)
+	l.light_energy = 9.0 * (0.6 + power)
+	l.omni_range = radius * 2.2
 	add_child(l)
-	l.global_position = center + Vector3.UP
+	l.global_position = center + Vector3.UP * 1.5
 	var tw := create_tween()
-	tw.tween_property(shock, "scale", Vector3.ONE * radius, 0.35).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(sm_mat, "albedo_color:a", 0.0, 0.5)
-	tw.parallel().tween_property(l, "light_energy", 0.0, 0.6)
-	tw.tween_callback(shock.queue_free)
+	tw.tween_property(l, "light_energy", l.light_energy * 0.3, 0.25)
+	tw.tween_property(l, "light_energy", 0.0, 1.2)
 	tw.tween_callback(l.queue_free)
 	var pieces := get_tree().get_nodes_in_group("cuttable").size()
 	var splits := []
@@ -4704,13 +4777,15 @@ func _step_laser(inp: Dictionary, delta: float) -> void:
 	var from := _hands_mid()
 	from += (end - from).normalized() * 0.15
 	_place_beam(from, end)
-	_laser_runes(true, from, (end - from).normalized())
+	_laser_runes(false, from, Vector3.ZERO)   # no circles along a real beam
 	laser_muzzle.global_position = from   # a white-hot knot of light at the hand
-	laser_muzzle.scale = Vector3.ONE * (0.035 + 0.025 * laser_power) * 1.2 * (1.0 + randf_range(-0.15, 0.15))
+	laser_muzzle.scale = Vector3.ONE * (0.035 + 0.025 * laser_power) * 0.5 * (1.0 + randf_range(-0.15, 0.15))
 	laser_sparks.global_position = end
 	laser_light.global_position = end + (from - end).normalized() * 0.4
 	laser_light.light_energy = (4.0 + randf() * 2.0) * (0.6 + 0.8 * laser_power)
 	if hit.is_empty():
+		return
+	if village != null and village.laser(hit["collider"], hit["position"], dir, delta, laser_power):
 		return
 	laser_sparks.global_basis = Basis.looking_at(-hit["normal"], Vector3.UP if absf(hit["normal"].y) < 0.9 else Vector3.RIGHT)
 	var body := hit["collider"] as RigidBody3D
@@ -4751,17 +4826,20 @@ func _place_beam(a: Vector3, b: Vector3) -> void:
 	var z := x.cross(y).normalized()
 	var flicker := (1.0 + randf_range(-0.12, 0.12)) * (0.6 + 0.8 * laser_power)
 	laser_root.global_transform = Transform3D(Basis(x, y, z), (a + b) * 0.5)
-	laser_core.scale = Vector3(flicker, l, flicker)
-	laser_glow.scale = Vector3(flicker * 1.1, l, flicker * 1.1)
-	if beam_helix != null:   # the winding ribbons: their turns stay the same size however long the beam
-		beam_helix.scale = Vector3(1.0 + 0.3 * laser_power, l, 1.0 + 0.3 * laser_power)
-		beam_helix.rotation.y = -Time.get_ticks_msec() * 0.009
-	if sm_beam != null:
-		SmallMagicFx.set_beam(sm_beam, a, b, 0.0, 0.07, 0.42 + 0.2 * laser_power, Color(0.85, 0.22, 0.6), Color(1.0, 0.8, 0.95), 0.9 + 0.5 * laser_power)
-		laser_glow.visible = false   # the ribbon is the beam now (as in Small Magic); a thin hot core stays
+	# one column of plasma (fx/plasma_beam.gdshader): white-hot core, thin sheath, the air bending round it
+	laser_core.visible = true   # a thin white-hot thread down the middle (always visible, whatever the renderer does with the sheath)
+	var cs := (0.45 + 0.35 * laser_power) * (1.0 + randf_range(-0.1, 0.1))
+	laser_core.scale = Vector3(cs, l, cs)
+	laser_glow.visible = true
+	var rad := 0.09 + 0.05 * laser_power
+	laser_glow.scale = Vector3(rad / 0.24, l, rad / 0.24)
+	var pm := laser_glow.material_override as ShaderMaterial
+	pm.set_shader_parameter("length_m", l)
+	pm.set_shader_parameter("power", 0.7 + 0.5 * laser_power)
+	if beam_helix != null:
 		beam_helix.visible = false
-		laser_core.scale = Vector3(flicker * 0.45, l, flicker * 0.45)
-	(laser_glow.material_override as ShaderMaterial).set_shader_parameter("len", l)
+	if sm_beam != null:
+		sm_beam.visible = false
 
 ## The beam's circles: three, one in the ring of hands and two further out along the beam, each bigger, turning
 ## opposite ways.
@@ -4809,6 +4887,7 @@ func _build_page_hud(ui: Node) -> void:
 	page_hud_icon.add_theme_font_size_override("font_size", 64)
 	page_hud.add_child(page_hud_icon)
 	page_hud.position.y = get_viewport().get_visible_rect().size.y - 152
+	page_hud.visible = false   # (the book in the left hand is the page: no disc in the corner)
 
 func _page_hud(k: String, dir: float) -> void:
 	if page_hud == null:
@@ -4819,6 +4898,7 @@ func _page_hud(k: String, dir: float) -> void:
 	sb.border_color = c
 	sb.shadow_color = Color(c.r, c.g, c.b, 0.6)
 	page_hud.position.y = get_viewport().get_visible_rect().size.y - 152
+	page_hud.visible = false   # (the book in the left hand is the page: no disc in the corner)
 	if dir != 0.0:   # it turns over and flares as the page does
 		page_hud.scale = Vector2(0.2, 1.0)
 		var tw := create_tween()
@@ -4826,6 +4906,12 @@ func _page_hud(k: String, dir: float) -> void:
 		tw.tween_property(page_hud, "scale", Vector2.ONE * 1.15, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.tween_property(page_hud, "scale", Vector2.ONE, 0.2)
 ## --shotdt=<s>: how often --shots takes a picture (0.75 s unless given).
+func _shot_to() -> float:   # --shotto=<s>: no pictures after this
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shotto="):
+			return float(a.substr(9))
+	return INF
+
 func _shot_dt() -> float:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shotdt="):
@@ -4885,6 +4971,8 @@ func _step_daycycle(rdt: float) -> void:
 	var dusk := clampf(1.0 - absf(el - 0.02) / 0.22, 0.0, 1.0)
 	sky_day = day
 	var night := 1.0 - maxf(day, dusk * 0.7)
+	if village != null:
+		village.set_night(night)
 	# the light: the moon's by night (less while it is gone), warm and low at dawn and dusk, the sun's by day
 	var moon_l := Color(0.62, 0.7, 1.0)
 	var col := moon_l.lerp(Color(1.0, 0.6, 0.38), dusk).lerp(Color(1.0, 0.95, 0.88), day)
@@ -4897,7 +4985,7 @@ func _step_daycycle(rdt: float) -> void:
 	env.ambient_light_color = Color(0.4, 0.42, 0.65).lerp(Color(0.75, 0.55, 0.5), dusk).lerp(Color(0.72, 0.78, 0.9), day)
 	env.fog_light_color = Color(0.12, 0.12, 0.24).lerp(Color(0.55, 0.36, 0.3), dusk).lerp(Color(0.55, 0.62, 0.75), day)
 	env.tonemap_exposure = lerpf(1.3, 0.95, day)
-	env.glow_hdr_threshold = lerpf(1.08, 1.35, day)
+	env.glow_hdr_threshold = lerpf(1.3, 1.6, day)
 	for n in atmos:   # the moon's shafts and the mist belong to the night
 		if is_instance_valid(n) and n is GeometryInstance3D and not (n.get_parent() == cam):
 			(n as Node3D).visible = night > 0.4
@@ -4915,3 +5003,878 @@ func _sky_set(k: String, v: Variant) -> void:
 	if _sky_vals.get(k) != v:
 		_sky_vals[k] = v
 		sky_mat.set_shader_parameter(k, v)
+## --villagetest (with --autoplay): a look at the town and at breaking it. From the plaza; from above; down a street,
+## where a punch, a blast and the meteor's fall come down on the houses; and the town by day from above.
+func _village_test(t0: float, t1: float) -> void:
+	var at := func(s: float) -> bool: return t0 < s and t1 >= s
+	if at.call(0.2):
+		test_hold = true
+		test_pos = Vector3(0, 7, 12)
+		test_yaw = 0.0
+	if at.call(3.0):
+		test_cam = Transform3D(Basis.IDENTITY, Vector3(90, 95, 120)).looking_at(Village.CENTER + Vector3(0, 0, -20), Vector3.UP)
+	if at.call(5.5):
+		test_cam = Transform3D()
+		var i: int = village.nearest(Village.CENTER + Vector3(30, 0, -32), 6.0)
+		var c: Vector3 = village.center_of(i)
+		var away := Vector3(c.x - Village.CENTER.x, 0, c.z - Village.CENTER.z).normalized()
+		test_pos = c - away * 17.0
+		test_pos.y = 3.0
+		var d := c - test_pos
+		test_yaw = atan2(-d.x, -d.z)
+		set_meta("vt", i)
+	if at.call(7.0) or at.call(8.0):
+		var i: int = get_meta("vt")
+		var c: Vector3 = village.center_of(i)
+		_explode(c + (test_pos - c).normalized() * 3.0, 3.5, 0.6, SPELL_COLOR["punch"])
+	if at.call(10.0):
+		var i: int = village.nearest(village.center_of(get_meta("vt")) + Vector3(0, 0, -14), 0.0)
+		_explode(village.center_of(i), 8.0, 1.0, Color(0.45, 0.9, 1.0))
+	if at.call(12.5):
+		var c: Vector3 = village.center_of(get_meta("vt"))
+		_explode(c + Vector3(0, 0, -10), 11.0, 1.6, Color(1.0, 0.5, 0.15))
+	if at.call(16.5):
+		test_hold = false
+		tod = 0.5
+		tod_speed = 0.0
+		test_cam = Transform3D(Basis.IDENTITY, Vector3(-80, 70, 90)).looking_at(Village.CENTER + Vector3(0, 0, -30), Vector3.UP)
+	if at.call(19.5):
+		print("VILLAGE_TEST broken=%d live=%d pooled=%d" % [village.broken, village.live.size(), village.pool.size()])
+		get_tree().quit()
+
+## The small lights that go about with the mage or stand in the arena (hands, book, jets, braziers, crystals: up to
+## 7.5 m) light the arena but not the town (Village.LAYER), which would be drawn once more for each. The big ones
+## (blasts, the meteor) still light it.
+func _lights_off_town() -> void:
+	if "--townlights" in OS.get_cmdline_user_args():   # to measure the difference
+		return
+	var todo: Array = [self]
+	while not todo.is_empty():
+		var n: Node = todo.pop_back()
+		todo.append_array(n.get_children())
+		if n is OmniLight3D and (n as OmniLight3D).omni_range <= 7.5:
+			(n as OmniLight3D).light_cull_mask &= ~Village.LAYER
+
+# ================= the book and the drawn sigil =================
+# The left hand turns the pages (_step_flip). The right hand casts: its palm shown readies a spell (the sigil of the
+# open page shows faintly where the hand is); the first finger draws it; a fist closes it: if what was drawn is that
+# sigil (Sigils.gd) the spell goes out toward where it was drawn, as strong as it was well drawn; if not, it breaks.
+# Every older hand-shape cast (two palms, the ring, two fists, arms crossed ...) is gone: only this casts.
+enum Sig {IDLE, READY, DRAW}
+const SIG_PASS := 0.45          # the page's sigil must score this (and be the best or nearly) to cast
+const SIG_SIZE := 0.36          # the guide, in screen heights
+var sig := Sig.IDLE
+var sig_line := PackedVector2Array()
+var sig_c := Vector2.ZERO       # the middle of the canvas on the screen
+var sig_t := 0.0
+var sig_open_t := 0.0
+var sig_fist_t := 0.0
+var sig_lost := 0.0
+var sig_pending := ""
+var sig_power := 1.0
+var sig_aim := Vector2(-1, -1)
+var sig_shield_t := 0.0
+var sig_laser_t := 0.0
+var sig_cast_t := 0.0
+var sig_fizzles := 0
+var sig_fx: Array = []          # lines fading out: {"line", "t", "ok", "c"}
+var sig_score := -1.0
+var sig_canvas: Control
+var sig_auto_step := -1
+var sig_mouse_was := false
+
+func _build_sigil_ui() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 5
+	add_child(layer)
+	sig_canvas = Control.new()
+	sig_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
+	sig_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sig_canvas.draw.connect(_draw_sigil)
+	layer.add_child(sig_canvas)
+
+## The right hand (the one furthest right on the view): its shape, palm and fingertip on the screen.
+func _sigil_hand(vp: Vector2) -> Dictionary:
+	if autoplay:
+		return _sigil_autoplay(vp)
+	if cam_src == null:   # mouse: Space readies, drag draws, letting go closes
+		var m := get_viewport().get_mouse_position()
+		var down := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		var shape := "none"
+		if Input.is_key_pressed(KEY_SPACE):
+			shape = "open"
+		elif down:
+			shape = "point"
+		elif sig_mouse_was:
+			shape = "fist"
+		sig_mouse_was = down
+		return {"shape": shape, "at": m, "tip": m}
+	var best := -1.0
+	var out := {}
+	for h in cam_hands:
+		var k: String = h.get("key", "")
+		if not trk.has(k):
+			continue
+		var t: Dictionary = trk[k]
+		var at: Vector2 = t["at"]
+		if at.x > best and at.x > vp.x * 0.35:
+			best = at.x
+			out = {"shape": t["shape"], "at": at, "tip": t["brush"]}
+	return out
+
+## Each frame: the right hand's sigil, and the input the rest of the game reads (only what the sigils started).
+func _sigil_input(raw: Dictionary, rdt: float) -> Dictionary:
+	var vp := get_viewport().get_visible_rect().size
+	vote_clock += rdt
+	ring_beam = false
+	var h := _sigil_hand(vp)
+	var shape: String = h.get("shape", "none")
+	var busy := state == State.CUT or big_busy or meteor_falling
+	match sig:
+		Sig.IDLE:
+			sig_open_t = sig_open_t + rdt if shape == "open" and not busy else 0.0
+			if sig_open_t >= 0.18:
+				sig = Sig.READY
+				sig_t = 0.0
+				sig_lost = 0.0
+				sig_fist_t = 0.0
+				sig_line.clear()
+				var half := vp.y * SIG_SIZE * 0.5 + 20.0
+				sig_c = (h["tip"] as Vector2).clamp(Vector2(half, half), vp - Vector2(half, half))
+				_sfx("ready")
+		Sig.READY, Sig.DRAW:
+			sig_t += rdt
+			if shape == "point" or shape == "pinch":
+				sig = Sig.DRAW
+				sig_lost = 0.0
+				sig_fist_t = 0.0
+				var tip: Vector2 = h["tip"]
+				if sig_line.is_empty() or sig_line[sig_line.size() - 1].distance_to(tip) > 3.0:
+					sig_line.append(tip)
+			elif shape == "fist":
+				sig_fist_t += rdt
+				if sig_fist_t >= (0.0 if cam_src == null else 0.09):
+					_sigil_close()
+			elif shape == "none":
+				sig_lost += rdt
+				if sig_lost > 1.5:
+					_sigil_drop()
+			else:
+				sig_fist_t = 0.0
+			if sig_t > 14.0:
+				_sigil_drop()
+	# what the spells started, held on for as long as they last
+	sig_shield_t = maxf(0.0, sig_shield_t - rdt)
+	sig_laser_t = maxf(0.0, sig_laser_t - rdt)
+	sig_cast_t = maxf(0.0, sig_cast_t - rdt)
+	if sig_shield_t <= 0.0 and sig_laser_t <= 0.0 and sig_cast_t <= 0.0 and not shield_on and not laser_on:
+		caster = ""
+	var lz_at := sig_aim
+	if sig_laser_t > 0.0 and h.has("tip") and sig == Sig.IDLE and cam_src != null:
+		lz_at = h["tip"]   # the beam follows the hand that drew it
+	var out := {"open": 2 if sig_shield_t > 0.0 else 0, "point": 0, "pinch": false, "pinch_side": "", "brush": Vector2.ZERO,
+		"laser": sig_laser_t > 0.0, "laser_at": lz_at, "info": raw.get("info", ""), "raised": false, "lowered": false,
+		"clasp": false, "apart": false, "crossed": false, "spread": false}
+	for i in range(sig_fx.size() - 1, -1, -1):
+		sig_fx[i]["t"] += rdt
+		if sig_fx[i]["t"] > 1.0:
+			sig_fx.remove_at(i)
+	sig_canvas.queue_redraw()
+	if walk_hud != null:
+		walk_hud.queue_redraw()
+	return out
+
+func _sigil_drop() -> void:
+	sig = Sig.IDLE
+	sig_line.clear()
+	sig_open_t = 0.0
+
+## The fist: judge the line against the open page's sigil.
+func _sigil_close() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	var line := sig_line.duplicate()
+	_sigil_drop()
+	if line.size() < 4 or Sigils._length(line) < vp.y * 0.1:
+		return   # a fist with nothing drawn: nothing
+	var k: String = BOOK[book_page]
+	var r := Sigils.recognise(line)
+	var s: float = r["scores"][k]
+	sig_score = s
+	var ok: bool = s >= SIG_PASS and (r["best"] == k or s >= r["score"] - 0.06)
+	print("SIGIL page=%s best=%s score=%.2f %s" % [k, r["best"], s, "CAST" if ok else "FIZZLE"])
+	if log_on:
+		_log("%s  마법진 %s: %s %d%% (가장 닮은 것 %s)" % [Time.get_time_string_from_system(), SPELL_LONG[k], "성공" if ok else "실패", int(s * 100), SPELL_LONG[r["best"]]])
+	if ok and cd.get(k, 0.0) > 0.0:
+		_cooldown_hint(k)
+		ok = false
+	var mid := Vector2.ZERO
+	for p in line:
+		mid += p
+	mid /= line.size()
+	sig_fx.append({"line": line, "t": 0.0, "ok": ok, "c": SPELL_COLOR[k]})
+	if not ok:
+		sig_fizzles += 1
+		_sfx("fizzle")
+		_say("마법진이 흐트러졌어요 (%d%%) - %s을(를) 그려요" % [int(s * 100), Sigils.NAME[k]], Color(0.9, 0.6, 0.55))
+		return
+	sig_pending = k
+	sig_power = lerpf(0.75, 1.25, clampf((s - SIG_PASS) / (1.0 - SIG_PASS), 0.0, 1.0))
+	sig_aim = mid
+	_say("%s! (%d%%)" % [SPELL_LONG[k], int(s * 100)], (SPELL_COLOR[k] as Color).lerp(Color.WHITE, 0.4))
+
+## After the aim has been worked out this frame: let the spell go.
+func _sigil_fire() -> void:
+	if sig_pending == "":
+		return
+	var k := sig_pending
+	sig_pending = ""
+	caster = k
+	sig_cast_t = 1.5
+	aim_screen = sig_aim
+	match k:
+		"shield":
+			sig_shield_t = 3.5 + 2.5 * sig_power
+		"laser":
+			charge = clampf(sig_power * 0.85, 0.35, 1.0)   # the beam takes its strength from the charge
+			sig_laser_t = 1.8 + 1.6 * sig_power
+		"slash":
+			_sigil_slash()
+		"meteor":
+			_cast_meteor()
+		"bind":
+			_cast_bind()
+		"earth":
+			earth_aim = sig_aim
+			_cast_earth()
+	_start_cd(k)
+
+## The cut, without slowed time: one long stroke right across the view through where the Z was drawn.
+func _sigil_slash() -> void:
+	if state != State.IDLE:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var y := clampf(sig_aim.y, vp.y * 0.25, vp.y * 0.75)
+	drawer = ""
+	stroke.clear()
+	stroke_times.clear()
+	stroke_gaps.clear()
+	for i in 9:
+		var f := i / 8.0
+		stroke.append(Vector2(lerpf(vp.x * 0.06, vp.x * 0.94, f), y + vp.y * 0.07 * (1.0 - 2.0 * f) * sig_power))
+	state = State.DRAW
+	# (the cut counts itself as cast)
+	_end_stroke()
+
+func _draw_sigil() -> void:
+	var vp := sig_canvas.size
+	var k: String = BOOK[book_page]
+	var c: Color = SPELL_COLOR[k]
+	if sig != Sig.IDLE:
+		var size := vp.y * SIG_SIZE
+		var ink := Color(1.0, 0.93, 0.8)
+		# the guide: the page's sigil, faint, where the hand is; a thin ring round the canvas
+		sig_canvas.draw_arc(sig_c, size * 0.72, 0.0, TAU, 64, Color(c.r, c.g, c.b, 0.18), 1.5, true)
+		var g := Sigils.on_screen(k, sig_c, size)
+		sig_canvas.draw_polyline(g, Color(c.r, c.g, c.b, 0.1), 14.0, true)
+		sig_canvas.draw_polyline(g, Color(ink.r, ink.g, ink.b, 0.28), 2.0, true)
+		if sig_line.size() >= 2:
+			sig_canvas.draw_polyline(sig_line, Color(c.r, c.g, c.b, 0.22), 12.0, true)
+			sig_canvas.draw_polyline(sig_line, Color(ink.r, ink.g, ink.b, 0.95), 3.0, true)
+	for e in sig_fx:
+		var t: float = e["t"]
+		var line: PackedVector2Array = e["line"]
+		if line.size() < 2:
+			continue
+		var a := clampf(1.0 - t, 0.0, 1.0)
+		if e["ok"]:   # it takes: a bright pulse that fades
+			var cc: Color = e["c"]
+			sig_canvas.draw_polyline(line, Color(cc.r, cc.g, cc.b, 0.45 * a), 12.0 + 30.0 * t, true)
+			sig_canvas.draw_polyline(line, Color(1, 1, 1, a), 3.0, true)
+		else:         # it breaks: the line falls apart in pieces, dull red
+			var n := line.size()
+			var j := 0
+			while j < n - 1:
+				var seg := PackedVector2Array()
+				var drop := Vector2(sin(j * 1.7) * 30.0, 60.0 * t * t + 10.0 * t) * t * 3.0
+				for q in range(j, mini(j + 6, n)):
+					seg.append(line[q] + drop)
+				if seg.size() >= 2:
+					sig_canvas.draw_polyline(seg, Color(0.75, 0.3, 0.25, 0.8 * a), 2.5, true)
+				j += 7
+
+## The demo: each page in turn, its sigil drawn (a little wobbly), then a fist; once a wrong one, to see it break.
+const SIG_DEMO := [["shield", 0.5, Vector2(0.5, 0.5)], ["laser", 3.5, Vector2(0.55, 0.5)], ["slash", 7.5, Vector2(0.5, 0.45)],
+	["earth", 10.5, Vector2(0.5, 0.42)], ["meteor", 13.5, Vector2(0.5, 0.35)], ["bind", 17.5, Vector2(0.5, 0.5)], ["slash", 20.5, Vector2(0.5, 0.5)]]
+func _sigil_autoplay(vp: Vector2) -> Dictionary:
+	for i in SIG_DEMO.size():
+		var d: Array = SIG_DEMO[i]
+		var t0: float = d[1]
+		var lt := auto_t - t0
+		if lt < 0.0 or lt > 1.9:
+			continue
+		var k: String = d[0]
+		if i != sig_auto_step:   # turn to the page first
+			sig_auto_step = i
+			var np := BOOK.find(k)
+			if np != book_page:
+				var dir := 1.0 if np > book_page else -1.0
+				book_page = np
+				_show_page(dir)
+		var c: Vector2 = d[2] * vp
+		var drawn := "shield" if i == SIG_DEMO.size() - 1 else k   # the last one: a circle on the Z page, which must break
+		if k == "bind" and bind_target_hint():
+			c = aim_screen
+		var tip := c
+		var shape := "open"
+		if lt > 0.3 and lt <= 1.4:
+			shape = "point"
+			var path := Sigils.on_screen(drawn, c, vp.y * SIG_SIZE)
+			var f := clampf((lt - 0.3) / 1.0, 0.0, 1.0)
+			var pts := Sigils.resample(path, 60)
+			var idx := int(f * (pts.size() - 1))
+			tip = pts[idx] + Vector2(sin(lt * 23.0), cos(lt * 17.0)) * 4.0
+		elif lt > 1.4:
+			shape = "fist"
+		return {"shape": shape, "at": tip, "tip": tip}
+	return {"shape": "none"}
+
+## The demo aims the bind at something standing (it picks the thing nearest where the sigil is drawn).
+func bind_target_hint() -> bool:
+	var vp := get_viewport().get_visible_rect().size
+	var best := INF
+	var pick := Vector2.ZERO
+	for b in get_tree().get_nodes_in_group("cuttable"):
+		var p: Vector3 = b.global_position
+		if not (b as RigidBody3D).freeze or cam.is_position_behind(p):
+			continue
+		var d := p.distance_to(cam.global_position)
+		if d > 18.0:
+			continue
+		var s := cam.unproject_position(p)
+		if s.x < vp.x * 0.15 or s.x > vp.x * 0.85 or s.y < vp.y * 0.15 or s.y > vp.y * 0.6:
+			continue   # off to the edge, or low where the book and the mage stand in front of it
+		if s.x > vp.x * 0.3 and s.x < vp.x * 0.72 and s.y > vp.y * 0.5:
+			continue
+		var score := d + absf(s.x - vp.x * 0.62) / vp.x * 10.0
+		if score < best:
+			best = score
+			pick = s
+	if best == INF:
+		return false
+	aim_screen = pick
+	return true
+
+# ================= realistic fire, smoke and debris =================
+const VOL_FIRE := preload("res://cleave/fx/vol_fire.gdshader")
+## A ball of fire turning to smoke (fx/vol_fire.gdshader), swelling, rising `climb` metres and thinning out over `life` s.
+func _volume_fire(at: Vector3, r: float, heat: float, life: float, climb: float) -> void:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 1.0
+	sm.height = 2.0
+	sm.radial_segments = 24
+	sm.rings = 12
+	mi.mesh = sm
+	var m := ShaderMaterial.new()
+	m.shader = VOL_FIRE
+	m.set_shader_parameter("heat", heat)
+	m.set_shader_parameter("life", life)
+	m.set_shader_parameter("seed", randf() * 50.0)
+	m.set_shader_parameter("steps", [10, 14, 18][quality])
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.global_position = at
+	mi.scale = Vector3.ONE * r * 0.25
+	var t := create_tween()
+	t.set_ignore_time_scale(true)
+	t.tween_property(mi, "scale", Vector3.ONE * r, 0.35).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_method(func(a: float): m.set_shader_parameter("age", a), 0.0, life, life)
+	t.parallel().tween_property(mi, "scale", Vector3.ONE * r * 1.6, life - 0.35).set_delay(0.35)
+	t.parallel().tween_property(mi, "global_position", at + Vector3.UP * (climb + r * 0.4), life).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	t.tween_callback(mi.queue_free)
+
+static var _debris_mat: StandardMaterial3D
+## Lumps of rock and earth thrown out of a blast, falling under gravity and lying a while.
+func _debris_spray(at: Vector3, radius: float, n: int) -> void:
+	if _debris_mat == null:
+		_debris_mat = StandardMaterial3D.new()
+		_debris_mat.albedo_color = Color(0.32, 0.29, 0.26)
+		_debris_mat.roughness = 0.95
+		_debris_mat.albedo_texture = Village._soft_noise()
+		_debris_mat.uv1_triplanar = true
+		_debris_mat.uv1_scale = Vector3.ONE * 2.0
+	for i in n:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		var s := randf_range(0.12, 0.45) * clampf(radius / 6.0, 0.6, 1.6)
+		bm.size = Vector3(s, s * randf_range(0.5, 0.9), s * randf_range(0.6, 1.0))
+		mi.mesh = bm
+		mi.material_override = _debris_mat
+		add_child(mi)
+		mi.global_position = at + Vector3(randf_range(-1, 1), 0.3, randf_range(-1, 1)) * radius * 0.2
+		mi.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
+		var dir := Vector3(randf_range(-1, 1), randf_range(0.6, 1.6), randf_range(-1, 1)).normalized()
+		var v := dir * randf_range(radius * 0.8, radius * 1.8)
+		var g := 9.8
+		var tl := clampf(2.0 * v.y / g, 0.4, 2.6)
+		var land := mi.global_position + Vector3(v.x, 0, v.z) * tl
+		land.y = 0.1
+		var p0 := mi.global_position
+		var tw := create_tween()
+		tw.tween_method(func(k: float):
+			if is_instance_valid(mi):
+				var tt := k * tl
+				mi.global_position = Vector3(lerpf(p0.x, land.x, k), maxf(0.1, p0.y + v.y * tt - 0.5 * g * tt * tt), lerpf(p0.z, land.z, k))
+				mi.rotation += Vector3(0.15, 0.1, 0.12), 0.0, 1.0, tl)
+		tw.tween_interval(3.0)
+		tw.tween_property(mi, "scale", Vector3.ONE * 0.01, 0.8)
+		tw.tween_callback(mi.queue_free)
+
+static var _iron_m: StandardMaterial3D
+## Forged iron for the chains: metallic, dark, a little rough, with grain from noise.
+func _iron_mat() -> StandardMaterial3D:
+	if _iron_m == null:
+		_iron_m = StandardMaterial3D.new()
+		_iron_m.albedo_color = Color(0.36, 0.35, 0.34)
+		_iron_m.metallic = 1.0
+		_iron_m.roughness = 0.42
+		_iron_m.metallic_specular = 0.6
+		_iron_m.roughness_texture = Village._soft_noise()
+		_iron_m.uv1_triplanar = true
+		_iron_m.uv1_scale = Vector3.ONE * 6.0
+	return _iron_m
+
+# ================= the slash, real =================
+const AIR_CUT := preload("res://cleave/fx/air_cut.gdshader")
+## The cut through the air along the drawn path: a sheet a few metres off that shears the view behind it (no line of
+## colour), then grit and dust thrown up wherever the cut crosses the ground or a wall.
+func _air_cut(path: PackedVector2Array) -> void:
+	if path.size() < 2:
+		return
+	var depth := 7.0
+	var half := 16.0
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var total := 0.0
+	for i in range(1, path.size()):
+		total += path[i - 1].distance_to(path[i])
+	var acc := 0.0
+	var prev_l := Vector3.ZERO
+	var prev_r := Vector3.ZERO
+	for i in path.size():
+		var p := path[i]
+		var d := (path[mini(i + 1, path.size() - 1)] - path[maxi(i - 1, 0)]).normalized()
+		var nrm := Vector2(-d.y, d.x) * half
+		if i > 0:
+			acc += path[i - 1].distance_to(p)
+		var u := acc / maxf(total, 1.0)
+		var wl := cam.project_position(p - nrm, depth)
+		var wr := cam.project_position(p + nrm, depth)
+		if i > 0:
+			var u0 := (acc - path[i - 1].distance_to(p)) / maxf(total, 1.0)
+			for v in [[prev_l, Vector2(u0, 0)], [prev_r, Vector2(u0, 1)], [wr, Vector2(u, 1)], [prev_l, Vector2(u0, 0)], [wr, Vector2(u, 1)], [wl, Vector2(u, 0)]]:
+				st.set_uv(v[1])
+				st.add_vertex(v[0])
+		prev_l = wl
+		prev_r = wr
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := ShaderMaterial.new()
+	m.shader = AIR_CUT
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	var t := create_tween()
+	t.set_ignore_time_scale(true)
+	t.tween_method(func(h: float): m.set_shader_parameter("head", h), 0.0, 1.0, 0.1)
+	t.tween_method(func(a: float): m.set_shader_parameter("k", a), 0.0, 1.0, 0.7).set_ease(Tween.EASE_IN)
+	t.tween_callback(mi.queue_free)
+	# where the cut meets the world: grit kicked up and a puff of dust
+	var space := get_world_3d().direct_space_state
+	var n: int = [4, 6, 9][quality]
+	for j in n:
+		var sp := path[int(float(j) / (n - 1) * (path.size() - 1))]
+		var o := cam.project_ray_origin(sp)
+		var q := PhysicsRayQueryParameters3D.create(o, o + cam.project_ray_normal(sp) * 40.0)
+		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			continue
+		var at: Vector3 = hit["position"]
+		var dust := SmallMagicFx.emit(self, at, 2, {"amount": 8, "life": 1.6, "size": Vector2(0.4, 1.4), "colour": Color(0.42, 0.38, 0.33), "alpha": 0.6, "speed": Vector2(0.6, 1.8), "dir": hit["normal"], "spread": 50.0, "extents": Vector3(0.2, 0.05, 0.2)})
+		SmallMagicFx._stop_after(dust, 0.15)
+		SmallMagicFx.chips(self, at, 3, hit["normal"], 0.6)
+		var sa := cam.project_position(path[maxi(int(float(j) / (n - 1) * (path.size() - 1)) - 1, 0)], 10.0)
+		var sb := cam.project_position(path[mini(int(float(j) / (n - 1) * (path.size() - 1)) + 1, path.size() - 1)], 10.0)
+		_cut_sparks(at, hit["normal"], (sb - sa).normalized())
+		_cut_scar(at, hit["normal"], (sb - sa).normalized())
+
+# ================= walking by the shoulders, made easy =================
+# The shoulders' lean from the neutral pose is shown at the bottom middle (a dot in a ring). Lean one way and hold it
+# 0.3 s: the mage starts walking that way (8 directions) and KEEPS walking when you sit back up. Lean the opposite
+# way to stop. Leaning another way changes direction. Nothing changes while a sigil is being drawn (the drawing hand
+# moves the shoulders). Shoulder rotation still turns. N takes the neutral pose again.
+const WALK_IN := 1.0      # how far out (in "clear leans") a lean has to go to count
+const WALK_OUT := 0.6     # ... and back in to count as neutral again (hysteresis)
+const WALK_HOLD := 0.3    # s a lean is held before it acts
+const WALK_UNIT := Vector2(0.22, 0.07)   # one clear lean: side (shoulder widths moved), forward (shoulder width grown)
+var walk_dir := Vector2.ZERO     # the walk going on now (x side, y forward), snapped to 8 ways
+var walk_v := Vector2.ZERO       # the shoulders' lean now, in clear leans
+var walk_hold := 0.0
+var walk_cand := Vector2.ZERO
+var walk_need_neutral := false
+var walk_hud: Control
+
+func _walk_input(rdt: float) -> Vector3:
+	var b := cam_body
+	if not b.get("ok", false) or not b.has("mid_x"):
+		return Vector3(walk_dir.x, walk_dir.y, 0.0)
+	var sw: float = maxf(b["shoulder_w"], 0.05)
+	if lean0.is_empty() or lean_cal > 0.0:
+		_body_lean(rdt)   # takes the neutral pose (1.5 s)
+		walk_dir = Vector2.ZERO
+		walk_v = Vector2.ZERO
+		return Vector3.ZERO
+	var raw := Vector2((b["mid_x"] - lean0["x"]) / lean0["sw"], sw / lean0["sw"] - 1.0)
+	walk_v = walk_v.lerp(Vector2(raw.x / WALK_UNIT.x, raw.y / WALK_UNIT.y), clampf(rdt * 12.0, 0.0, 1.0))
+	var turn := -_dead(b["turn"] - lean0["turn"], 0.03, 0.11)
+	if sig != Sig.IDLE:   # drawing a sigil: the walk stays as it is
+		walk_hold = 0.0
+		return Vector3(walk_dir.x, walk_dir.y, turn)
+	var mag := walk_v.length()
+	if walk_need_neutral:
+		if mag < WALK_OUT:
+			walk_need_neutral = false
+		walk_hold = 0.0
+	elif mag >= WALK_IN:
+		var a := snappedf(walk_v.angle(), PI / 4.0)
+		var d := Vector2(cos(a), sin(a))
+		d = Vector2(snappedf(d.x, 0.001), snappedf(d.y, 0.001)).normalized()
+		if d != walk_cand:
+			walk_cand = d
+			walk_hold = 0.0
+		walk_hold += rdt
+		if walk_hold >= WALK_HOLD and d != walk_dir:
+			if walk_dir != Vector2.ZERO and d.dot(walk_dir) < -0.5:
+				walk_dir = Vector2.ZERO   # the opposite lean: stop
+				_say("멈춤", Color(0.85, 0.9, 1.0))
+			else:
+				walk_dir = d
+				_say("걷기: %s" % _walk_name(d), Color(0.85, 0.9, 1.0))
+			walk_need_neutral = true   # sit back up before the next change
+			walk_hold = 0.0
+	else:
+		walk_hold = 0.0
+	return Vector3(walk_dir.x, walk_dir.y, turn)
+
+func _walk_name(d: Vector2) -> String:
+	var fb := "앞" if d.y > 0.3 else ("뒤" if d.y < -0.3 else "")
+	var lr := "오른쪽" if d.x > 0.3 else ("왼쪽" if d.x < -0.3 else "")
+	if fb != "" and lr != "":
+		return "%s %s" % [fb, lr]
+	return fb + lr
+
+func _build_walk_hud() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 5
+	add_child(layer)
+	walk_hud = Control.new()
+	walk_hud.set_anchors_preset(Control.PRESET_FULL_RECT)
+	walk_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	walk_hud.draw.connect(_draw_walk_hud)
+	layer.add_child(walk_hud)
+
+
+
+# ================= walking: the left hand's floating joystick =================
+# Point with the left hand (first finger out, the others folded): where the hand is at that moment becomes the
+# middle of a joystick. Moving the hand from there walks: up = forward, down = back, to the sides = sideways (the camera
+# then comes round behind slowly), further = faster. Fold the finger or drop the hand: the mage slows to a stop.
+# An open left palm swept sideways still turns the page (a pointing hand never does).
+const JOY_R := 0.11        # screen heights from the middle to a full push
+const JOY_DEAD := 0.18     # the part of that which does nothing (a shaking hand)
+const JOY_TURN := 1.1      # rad/s the camera comes round at a full sideways push
+const JOY_MODE := "point"   # "point": walk the way the left first finger points (as asked); "stick": a floating joystick
+var joy_ref := 0.0
+var joy_ang := -10.0   # the way kept (radians), -10 = none
+var face_yaw := 0.0
+var joy_on := false
+var joy_c := Vector2.ZERO   # the middle, on the screen
+var joy_at := Vector2.ZERO
+var joy := Vector2.ZERO     # the push now (x right, y forward), smoothed
+var joy_lost := 0.0
+var joy_fake := false   # (the test feeds a hand)
+
+## The left hand (furthest left, in the left 55% of the view): its shape and palm.
+func _joy_hand(vp: Vector2) -> Dictionary:
+	if autoplay:   # the demo walks at the end: forward, then round to the right
+		var t := auto_t - 21.0
+		if t >= 0.0 and t < 1.9:
+			var c := vp * Vector2(0.25, 0.6)
+			var push := Vector2(0.0, -1.0) if t < 1.0 else Vector2(0.7, -0.7)
+			return {"shape": "point", "at": c, "tip": c + push * vp.y * 0.08}
+		return {}
+	if cam_src == null and not joy_fake:
+		return {}
+	var best := INF
+	var out := {}
+	for h in cam_hands:
+		var k: String = h.get("key", "")
+		if not trk.has(k):
+			continue
+		var at: Vector2 = trk[k]["at"]
+		if at.x < best and at.x < vp.x * 0.55:
+			best = at.x
+			out = {"shape": trk[k]["shape"], "at": at, "tip": trk[k]["brush"]}
+	return out
+
+func _joy_input(rdt: float) -> Vector2:
+	var vp := get_viewport().get_visible_rect().size
+	var h := _joy_hand(vp)
+	var want := Vector2.ZERO
+	if h.get("shape", "") == "point":
+		joy_lost = 0.0
+		var at: Vector2 = h["at"]
+		if not joy_on:
+			joy_on = true
+			joy_c = at
+			joy_ref = 0.0
+			joy_ang = -10.0
+		if JOY_MODE == "point" and h.has("tip"):
+			# the way the finger points (palm to fingertip, on the view): up = forward, down = back, sideways = aside
+			var d: Vector2 = (h["tip"] as Vector2) - at
+			joy_ref = maxf(joy_ref * (1.0 - rdt * 0.2), d.length())   # the finger's full length lately
+			var fore := clampf((d.length() / maxf(joy_ref, 1.0) - 0.35) / 0.3, 0.0, 1.0)   # pointed at the camera (short): stand
+			if fore > 0.0:
+				var raw_a := atan2(-d.y, d.x)
+				var a := snappedf(raw_a, PI / 4.0)   # 8 ways, so a wavering finger does not wobble the walk
+				if joy_ang > -9.0 and absf(angle_difference(raw_a, joy_ang)) < PI / 8.0 + 0.14:
+					a = joy_ang   # and it keeps its way until the finger has clearly moved on (no flicker at the edges)
+				joy_ang = a
+				want = Vector2(cos(a), sin(a)) * fore
+				want = Vector2(snappedf(want.x, 0.001), snappedf(want.y, 0.001))
+		else:
+			joy_at = joy_at.lerp(at, clampf(rdt * 18.0, 0.0, 1.0)) if joy_at != Vector2.ZERO else at
+			var off := ((joy_at - joy_c) / (vp.y * JOY_R)).limit_length(1.0)
+			var m := off.length()
+			if m > JOY_DEAD:
+				want = off.normalized() * ((m - JOY_DEAD) / (1.0 - JOY_DEAD))
+				want = Vector2(want.x, -want.y)   # up on the screen is forward
+	else:
+		joy_lost += rdt
+		if joy_lost > 0.15:   # (a frame or two of a lost finger does not stop it)
+			joy_on = false
+			joy_at = Vector2.ZERO
+		else:
+			want = joy
+	joy = joy.lerp(want, clampf(rdt * (9.0 if want != Vector2.ZERO else 6.0), 0.0, 1.0))
+	if joy.length() < 0.02 and want == Vector2.ZERO:
+		joy = Vector2.ZERO
+	return joy
+
+## Lower left: the joystick (a ring where the hand began, the dot where it is) and which way the mage walks.
+func _draw_walk_hud() -> void:
+	# only while the left hand points: a faint ring low in the middle, and a short line the way it walks
+	if (cam_src == null and not autoplay) or not joy_on:
+		return
+	var vp := walk_hud.size
+	var c := Vector2(vp.x * 0.5, vp.y - 64.0)
+	var r := 30.0
+	var k := clampf(joy.length(), 0.0, 1.0)
+	walk_hud.draw_arc(c, r, 0.0, TAU, 48, Color(IVORY.r, IVORY.g, IVORY.b, 0.18), 1.0, true)
+	if k > 0.05:
+		var d := Vector2(joy.x, -joy.y).normalized()
+		walk_hud.draw_arc(c, r, d.angle() - 0.35, d.angle() + 0.35, 12, Color(IVORY.r, IVORY.g, IVORY.b, 0.75 * k), 2.0, true)
+		walk_hud.draw_circle(c + d * r, 2.5, Color(IVORY.r, IVORY.g, IVORY.b, 0.9 * k))
+
+## --joytest: a fake left hand through a script, and what the walk makes of it (headless).
+func _joy_test() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	var c := vp * Vector2(0.25, 0.6)
+	var f := vp.y * 0.08   # the finger's length on the view
+	var script := [["none", Vector2.ZERO, 0.5, "no hand"], ["point", Vector2(0, -1), 0.6, "point up"], ["point", Vector2(0.1, -1).normalized(), 0.4, "up, wavering"],
+		["point", Vector2(1, 0), 0.6, "point right"], ["point", Vector2(0, 1), 0.6, "point down"], ["point", Vector2(0, -0.15), 0.6, "at the camera (short)"],
+		["open", Vector2(0, -1), 0.8, "open palm"]]
+	var res := []
+	cam_hands = [{"key": "L"}]
+	joy_fake = true
+	for s in script:
+		var n := int(s[2] * 60.0)
+		for i in n:
+			trk["L"] = {"shape": s[0], "at": c, "brush": c + (s[1] as Vector2) * f}
+			if s[0] == "none":
+				trk.erase("L")
+			_joy_input(1.0 / 60.0)
+		res.append([s[3], joy])
+	for r in res:
+		print("JOY %s -> (%.2f, %.2f)" % [r[0], r[1].x, r[1].y])
+	var ok: bool = res[0][1] == Vector2.ZERO and res[1][1].y > 0.95 and absf(res[2][1].x) < 0.02 and res[3][1].x > 0.95
+	ok = ok and res[4][1].y < -0.95 and res[5][1].length() < 0.05 and res[6][1].length() < 0.05
+	print("CLEAVE_JOY %s" % ("OK" if ok else "FAIL"))
+	cam_hands = []
+	trk.clear()
+	joy_fake = false
+	get_tree().quit()
+
+## The paint for a house once cut (the slicer keeps no per-part colours): its walls' colour, the town's soft grain.
+func _house_mat(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c   # (sRGB, as the town's vertex colours)
+	m.roughness = 0.9
+	m.albedo_texture = Village._soft_noise()
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE * 0.22
+	return m
+
+## Friction sparks where the blade scraped stone: a short spray of hot streaks thrown along the cut, falling and
+## dying within half a second. Not magic: orange-white, small, fast.
+var _spark_mat: StandardMaterial3D
+func _cut_sparks(at: Vector3, nrm: Vector3, along: Vector3) -> void:
+	var p := GPUParticles3D.new()
+	p.amount = [10, 16, 24][quality]
+	p.lifetime = 0.55
+	p.one_shot = true
+	p.explosiveness = 0.9
+	p.fixed_fps = 0
+	p.visibility_aabb = AABB(Vector3(-4, -4, -4), Vector3(8, 8, 8))
+	p.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = (along + nrm * 0.6).normalized()
+	pm.spread = 35.0
+	pm.initial_velocity_min = 4.0
+	pm.initial_velocity_max = 9.0
+	pm.gravity = Vector3(0, -14.0, 0)
+	pm.damping_min = 2.0
+	pm.damping_max = 5.0
+	pm.scale_min = 0.6
+	pm.scale_max = 1.2
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1.0, 0.95, 0.8, 1.0))
+	fade.set_color(1, Color(1.0, 0.35, 0.05, 0.0))
+	var gt := GradientTexture1D.new()
+	gt.gradient = fade
+	pm.color_ramp = gt
+	p.process_material = pm
+	if _spark_mat == null:
+		_spark_mat = StandardMaterial3D.new()
+		_spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_spark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_spark_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_spark_mat.vertex_color_use_as_albedo = true
+		_spark_mat.albedo_color = Color(2.0, 1.4, 0.8)
+	var q := QuadMesh.new()
+	q.size = Vector2(0.018, 0.16)   # a streak, stretched along its flight
+	q.material = _spark_mat
+	p.draw_pass_1 = q
+	add_child(p)
+	p.global_position = at + nrm * 0.03
+	p.emitting = true
+	var l := OmniLight3D.new()   # the flash of the scrape on the stone nearby
+	l.light_color = Color(1.0, 0.7, 0.4)
+	l.light_energy = 1.6
+	l.omni_range = 2.2
+	add_child(l)
+	l.global_position = at + nrm * 0.3
+	var t := create_tween()
+	t.tween_property(l, "light_energy", 0.0, 0.25)
+	t.tween_callback(l.queue_free)
+	get_tree().create_timer(1.0).timeout.connect(p.queue_free)
+
+## The groove the blade left where it met the ground or a wall: a thin dark score with a paler edge (crushed stone),
+## laid on the surface along the cut; it stays a while, then fades.
+var _scar_mat: StandardMaterial3D
+var _scars: Array[Node3D] = []
+func _cut_scar(at: Vector3, nrm: Vector3, along: Vector3) -> void:
+	var t := (along - nrm * nrm.dot(along))
+	if t.length() < 0.05:
+		t = nrm.cross(Vector3.UP if absf(nrm.y) < 0.9 else Vector3.RIGHT)
+	t = t.normalized()
+	var b := nrm.cross(t).normalized()
+	if _scar_mat == null:
+		_scar_mat = StandardMaterial3D.new()
+		_scar_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_scar_mat.vertex_color_use_as_albedo = true
+		_scar_mat.roughness = 1.0
+		_scar_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ln := 2.4
+	# three strips across: pale dust, the dark groove, pale dust
+	for strip in [[-0.09, -0.025, Color(0.62, 0.58, 0.52, 0.0), Color(0.62, 0.58, 0.52, 0.55)],
+			[-0.025, 0.025, Color(0.03, 0.025, 0.02, 0.9), Color(0.03, 0.025, 0.02, 0.9)],
+			[0.025, 0.09, Color(0.62, 0.58, 0.52, 0.55), Color(0.62, 0.58, 0.52, 0.0)]]:
+		var w0: float = strip[0]
+		var w1: float = strip[1]
+		var a0 := -t * ln * 0.5 + b * w0
+		var a1 := t * ln * 0.5 + b * w0
+		var c0 := -t * ln * 0.5 + b * w1
+		var c1 := t * ln * 0.5 + b * w1
+		for v in [[a0, strip[2]], [a1, strip[2]], [c1, strip[3]], [a0, strip[2]], [c1, strip[3]], [c0, strip[3]]]:
+			var col: Color = v[1]
+			# the score tapers out at both ends
+			var endk := 1.0 - absf((v[0] as Vector3).dot(t)) / (ln * 0.5)
+			col.a *= clampf(endk * 3.0, 0.0, 1.0)
+			st.set_color(col)
+			st.add_vertex(v[0])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = _scar_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.global_position = at + nrm * 0.012
+	_scars.append(mi)
+	while _scars.size() > 40:
+		var old: Node3D = _scars.pop_front()
+		if is_instance_valid(old):
+			old.queue_free()
+	var tw := create_tween()
+	tw.tween_interval(14.0)
+	tw.tween_property(mi, "transparency", 1.0, 3.0)
+	tw.tween_callback(func(): if is_instance_valid(mi): mi.queue_free())
+
+## The circle written round the view in the Cleave's instant (after Small Magic, MIT v2.2.1 cleave.js: "the circle
+## every spell here writes is written round the view"): two rims, a dashed ring, ticks and runes, in cream; written
+## round in the first beats, held through the dark, gone as the day comes back.
+const RUNE_GLYPHS := "ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟ"
+var _rune_font: SystemFont
+func _draw_cut_ring() -> void:
+	var f := int(floor(cutfx_t * 30.0))
+	if cut_mat == null or f >= 12 or state != State.CUT:
+		return
+	if _rune_font == null:
+		_rune_font = SystemFont.new()
+		_rune_font.font_names = PackedStringArray(["Segoe UI Historic", "Segoe UI Symbol", "Noto Sans Runic"])
+	var vp := cut_ring.size
+	var c := vp * 0.5
+	var R := vp.y * 0.44
+	var col := Color(1.0, 0.93, 0.74, 0.95)
+	var written := clampf((cutfx_t * 30.0 + 1.0) / 3.0, 0.0, 1.0)   # written round over the first three beats
+	var a0 := -PI * 0.5
+	var a1 := a0 + TAU * written
+	cut_ring.draw_arc(c, R, a0, a1, 128, col, 5.0, true)
+	cut_ring.draw_arc(c, R * 0.95, a0, a1, 128, col, 2.0, true)
+	cut_ring.draw_arc(c, R * 0.76, a0, a1, 128, col, 2.0, true)
+	var dashes := 48
+	for i in dashes:   # a dashed inner ring
+		var a := a0 + TAU * float(i) / dashes
+		if a > a1:
+			break
+		cut_ring.draw_arc(c, R * 0.72, a, a + TAU / dashes * 0.55, 4, col, 2.0, true)
+	for i in 72:   # ticks on the outer rim
+		var a := a0 + TAU * float(i) / 72.0
+		if a > a1:
+			break
+		var d := Vector2.from_angle(a)
+		cut_ring.draw_line(c + d * R * 0.95, c + d * R * (0.95 - (0.025 if i % 6 == 0 else 0.012)), col, 1.5, true)
+	var n := 24
+	var fs := int(R * 0.09)
+	for i in n:   # runes between the rims, upright to the circle
+		var a := a0 + TAU * (float(i) + 0.5) / n
+		if a > a1:
+			break
+		var d := Vector2.from_angle(a)
+		var g := RUNE_GLYPHS.substr((i * 7 + 3) % RUNE_GLYPHS.length(), 1)
+		cut_ring.draw_set_transform(c + d * R * 0.855, a + PI * 0.5, Vector2.ONE)
+		cut_ring.draw_string(_rune_font, Vector2(-fs * 0.3, fs * 0.35), g, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	cut_ring.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

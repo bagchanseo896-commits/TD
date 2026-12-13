@@ -111,7 +111,7 @@ static func build(root: Node3D, add: Callable) -> void:
 			b.set_meta("stack", stack)
 
 	# --- crystal clusters ---
-	for k in 3:
+	for k in (0 if true else 3):   # (no glowing crystals: the slash-only town keeps to stone and wood)
 		var base := Vector3(-3.8 + k * 3.8, 0, -1.6 + (k % 2) * 0.5)
 		for s in 4:
 			var cm := CylinderMesh.new()
@@ -149,7 +149,7 @@ static func build(root: Node3D, add: Callable) -> void:
 		add.call(cm, wood if i % 2 == 0 else iron, Vector3(-5.4 + (i % 2) * 0.7, 0.475, -2.4 - (i / 2) * 0.8), Vector3.ZERO, false)
 
 	# --- floating rune-stones (easy to see time slow down) ---
-	for i in 5:
+	for i in (0 if true else 5):   # (the floating rune-stones are gone)
 		var bm := BoxMesh.new()
 		bm.size = Vector3(0.45, 0.7, 0.3)
 		add.call(bm, rune_stone, Vector3(-4.0 + i * 2.0, 2.4 + (i % 2) * 0.6, -1.0 - (i % 3) * 0.6), Vector3(0.2, i * 0.7, 0.1), true)
@@ -211,7 +211,7 @@ static func _scenery(root: Node3D) -> void:
 	for at in [Vector3(-7.5, 0, -2.0), Vector3(7.5, 0, -2.5), Vector3(-6.0, 0, -12.0), Vector3(6.0, 0, -12.5)]:
 		_brazier(root, at, stone)
 	# the great circle in the floor, dim, turning slowly (spun by CleaveTest)
-	var floor_rune := Runes.make(Color(0.55, 0.45, 1.0, 0.35), 1.2, 8)
+	var floor_rune := Runes.make(Color(0.5, 0.46, 0.6, 0.22), 0.3, 8)   # carved faintly into the stone, barely lit
 	floor_rune.name = "FloorRune"
 	root.add_child(floor_rune)
 	floor_rune.position = Vector3(0, 0.02, -5.5)

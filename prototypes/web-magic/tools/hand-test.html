@@ -1,0 +1,8 @@
+<!doctype html><!-- PROTOTYPE - NOT FOR PRODUCTION: the drawn hand in each pose, for checking its shape -->
+<body style="margin:0;background:#2a2a30"><canvas id="c" width="1000" height="300"></canvas>
+<script type="module">
+import { pointsOf, drawHand, EXT } from '../src/handdraw.js';
+const g = document.getElementById('c').getContext('2d');
+Object.keys(EXT).forEach((k, i) => { drawHand(g, pointsOf({ x: 100 + i * 200, y: 220, s: 90, ext: EXT[k] }), { size: 64 }); g.fillStyle = '#fff'; g.fillText(k, 90 + i * 200, 290); });
+window.done = true;
+</script></body>

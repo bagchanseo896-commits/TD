@@ -112,11 +112,12 @@ func setup(c: Camera3D) -> void:
 	add_child(fill)
 	_cape.rotation.x = -0.08
 	_body.add_child(_cape)
-	_sigil = Runes.make(TRIM, 1.1, 6)   # the mark on the back of the cape
+	_sigil = Runes.make(TRIM * 0.7, 0.22, 6)   # the mark on the back of the cape: thread, not light
 	_sigil.position = Vector3(0, 0.98, 0.32)
 	_sigil.rotation.x = PI * 0.5
 	_sigil.scale = Vector3.ONE * 0.2
 	_body.add_child(_sigil)
+	_sigil.visible = false   # (a plain cape)
 	_hood = Node3D.new()
 	_hood.position = Vector3(0, 1.72, 0.0)
 	_body.add_child(_hood)
@@ -180,7 +181,7 @@ func setup(c: Camera3D) -> void:
 		cuff_m.inner_radius = 0.8
 		cuff_m.outer_radius = 1.0
 		h["cuff"] = _top(cuff_m, gold)
-		var rune := Runes.make(TRIM, 2.6)
+		var rune := Runes.make(TRIM, 0.7)   # thin, weak: a faint ring at the hand
 		rune.top_level = true
 		add_child(rune)
 		h["rune"] = rune
@@ -242,16 +243,22 @@ func _build_book(gold: Material) -> void:
 	_book.top_level = true
 	add_child(_book)
 	var leather := StandardMaterial3D.new()
-	leather.albedo_color = Color(0.32, 0.1, 0.12)
-	leather.roughness = 0.7
-	leather.rim_enabled = true
+	leather.albedo_color = Color(0.17, 0.09, 0.06)   # old brown leather, worn
+	leather.roughness = 0.82
+	leather.albedo_texture = _grain()
+	leather.uv1_triplanar = true
+	leather.uv1_scale = Vector3.ONE * 6.0
+	leather.rim_enabled = false
 	leather.rim = 1.0
 	var paper := StandardMaterial3D.new()
-	paper.albedo_color = Color(0.93, 0.86, 0.68)
+	paper.albedo_color = Color(0.78, 0.71, 0.56)   # aged paper, matte, not a white card
+	paper.albedo_texture = _grain()
+	paper.uv1_triplanar = true
+	paper.uv1_scale = Vector3.ONE * 4.0
 	paper.roughness = 0.95
 	paper.emission_enabled = true   # lit a little from within by the spell
 	paper.emission = Color(1.0, 0.85, 0.55)
-	paper.emission_energy_multiplier = 0.35
+	paper.emission_energy_multiplier = 0.04
 	var cover := MeshInstance3D.new()
 	var cb := BoxMesh.new()
 	cb.size = Vector3(0.6, 0.02, 0.42)
@@ -295,7 +302,7 @@ func _build_book(gold: Material) -> void:
 	_flip_page.add_child(fp)
 	_flip_page.visible = false
 	_book_light = OmniLight3D.new()
-	_book_light.light_energy = 1.2
+	_book_light.light_energy = 0.35
 	_book_light.omni_range = 2.4
 	_book_light.position = Vector3(0, 0.3, 0)
 	_book.add_child(_book_light)
@@ -305,7 +312,7 @@ func _page_text(size: int, at: Vector3) -> Label3D:
 	l.font_size = size
 	l.pixel_size = 0.0011
 	l.outline_size = 0
-	l.modulate = Color(0.22, 0.1, 0.08)
+	l.modulate = Color(0.16, 0.1, 0.07, 0.85)   # ink
 	l.position = at
 	l.rotation = Vector3(-PI * 0.5, 0, 0.16)
 	l.double_sided = false
@@ -387,10 +394,53 @@ func set_page(icon: String, title: String, move: String, c: Color, dir: float) -
 	_book_move.text = ""
 	(_book_rune.get_node("Lines").material_override as ShaderMaterial).set_shader_parameter("tint", Color(c.r, c.g, c.b, 1.0))
 	Runes.written(_book_rune)
-	_book_light.light_color = c
+	_book_rune.visible = false   # (no glowing circle on the page: ink only)
+	_book_light.light_color = Color(1.0, 0.85, 0.65)
+	pass
 	if dir != 0.0:
 		_flip_t = 0.0
 		_flip_dir = dir
+
+var _sigil_mi: MeshInstance3D
+
+## The sigil to draw, inked large on the left page (in place of the old circle). pts: the sigil in a unit box, y down.
+func set_sigil(pts: PackedVector2Array) -> void:
+	if _sigil_mi == null:
+		_sigil_mi = MeshInstance3D.new()
+		_sigil_mi.mesh = ImmediateMesh.new()
+		var ink := StandardMaterial3D.new()
+		ink.albedo_color = Color(0.16, 0.06, 0.05)
+		ink.roughness = 0.55
+		ink.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_sigil_mi.material_override = ink
+		_sigil_mi.position = Vector3(-0.145, 0.0465, 0)
+		_sigil_mi.rotation.z = 0.16
+		_sigil_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_book.add_child(_sigil_mi)
+		_book_rune.visible = false
+	var im := _sigil_mi.mesh as ImmediateMesh
+	im.clear_surfaces()
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var w := 0.0045
+	var dense := PackedVector2Array()
+	for i in pts.size():   # more points along straight runs, so the ink has round joins
+		if i > 0:
+			for s in range(1, 6):
+				dense.append(pts[i - 1].lerp(pts[i], s / 5.0))
+		else:
+			dense.append(pts[i])
+	for i in range(1, dense.size()):
+		var a := Vector3((dense[i - 1].x - 0.5) * 0.21, 0.0, (dense[i - 1].y - 0.5) * 0.21)
+		var b := Vector3((dense[i].x - 0.5) * 0.21, 0.0, (dense[i].y - 0.5) * 0.21)
+		var d := b - a
+		if d.length() < 1e-5:
+			continue
+		var side := Vector3(-d.z, 0, d.x).normalized() * w
+		var ext := d.normalized() * w * 0.5
+		for q in [a - ext - side, a - ext + side, b + ext + side, a - ext - side, b + ext + side, b + ext - side]:
+			im.surface_set_normal(Vector3.UP)
+			im.surface_add_vertex(q)
+	im.surface_end()
 
 ## A cylinder (height 1 along Y) stretched from a to b with radius r.
 static func place(mi: Node3D, a: Vector3, b: Vector3, r: float) -> void:
@@ -494,7 +544,7 @@ func update(rdt: float, targets: Array, pts: Array, fists: Array, tint: Color, c
 		var palm: Vector3 = ((jw[0] as Vector3) + (jw[5] as Vector3) + (jw[17] as Vector3)) / 3.0
 		h["palm"] = palm
 		var rune: Node3D = h["rune"]
-		rune.visible = shown and casting
+		rune.visible = false   # (no glowing ring at the hands: it read as cheap; the hands themselves say enough)
 		if rune.visible:
 			var to_eye := (cam.global_position - palm).normalized()
 			var rx := to_eye.cross(Vector3.UP if absf(to_eye.y) < 0.95 else Vector3.RIGHT).normalized()
@@ -525,3 +575,21 @@ func update(rdt: float, targets: Array, pts: Array, fists: Array, tint: Color, c
 	var local_mid := global_transform.affine_inverse() * mid
 	_hood.rotation.y = clampf(-local_mid.x * 0.6, -0.4, 0.4)
 	_hood.rotation.x = clampf((local_mid.y - 1.2) * 0.4, -0.3, 0.3)
+
+## A soft grain for leather and paper (the same kind the town uses).
+static var _grain_tex: NoiseTexture2D
+static func _grain() -> NoiseTexture2D:
+	if _grain_tex == null:
+		var n := FastNoiseLite.new()
+		n.frequency = 0.05
+		n.fractal_octaves = 4
+		_grain_tex = NoiseTexture2D.new()
+		_grain_tex.noise = n
+		_grain_tex.width = 256
+		_grain_tex.height = 256
+		_grain_tex.seamless = true
+		var g := Gradient.new()
+		g.set_color(0, Color(0.82, 0.82, 0.82))
+		g.set_color(1, Color(1, 1, 1))
+		_grain_tex.color_ramp = g
+	return _grain_tex

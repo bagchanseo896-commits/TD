@@ -486,7 +486,7 @@ static func ring_spots(at: Vector3, radius: float, inner: float, n: int) -> Pack
 		out.append(at + Vector3(cos(a) * r, 0.0, sin(a) * r))
 	return out
 # ---- wall.js (Small Magic by Patch, MIT): stone pulled up out of the ground ----
-const STONE := [Color("#b8ac99"), Color("#a39988"), Color("#c6baa6"), Color("#93897c"), Color("#ada08d")]
+const STONE := [Color("#6f675d"), Color("#5e574f"), Color("#7a7166"), Color("#544d46"), Color("#685f55")]   # weathered grey-brown stone (was pale, read as paper)
 const SOIL := Color("#4b3927")
 static var _rock_m: StandardMaterial3D
 static var _chip_mesh: ArrayMesh
@@ -497,9 +497,35 @@ static func rock_mat() -> StandardMaterial3D:
 		_rock_m = StandardMaterial3D.new()
 		_rock_m.vertex_color_use_as_albedo = true
 		_rock_m.roughness = 0.95
-		_rock_m.rim_enabled = true
-		_rock_m.rim = 0.7
-		_rock_m.rim_tint = 0.3
+		# real stone: grain in the colour, a bumpy normal and patchy roughness from noise, laid on from all sides
+		var n := FastNoiseLite.new()
+		n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		n.frequency = 0.035
+		n.fractal_octaves = 5
+		var nt := NoiseTexture2D.new()
+		nt.width = 256
+		nt.height = 256
+		nt.seamless = true
+		nt.as_normal_map = true
+		nt.bump_strength = 6.0
+		nt.noise = n
+		_rock_m.normal_enabled = true
+		_rock_m.normal_texture = nt
+		_rock_m.normal_scale = 1.2
+		var g := NoiseTexture2D.new()
+		g.width = 256
+		g.height = 256
+		g.seamless = true
+		g.noise = n
+		var grad := Gradient.new()
+		grad.set_color(0, Color(0.62, 0.6, 0.58))
+		grad.set_color(1, Color(1.0, 0.98, 0.95))
+		g.color_ramp = grad
+		_rock_m.albedo_texture = g
+		_rock_m.roughness_texture = g
+		_rock_m.uv1_triplanar = true
+		_rock_m.uv1_world_triplanar = true
+		_rock_m.uv1_scale = Vector3.ONE * 0.6
 	return _rock_m
 
 ## (thrown up past where it will stand, and back)

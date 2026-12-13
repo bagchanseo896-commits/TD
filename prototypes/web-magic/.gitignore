@@ -1,0 +1,5 @@
+# PROTOTYPE - NOT FOR PRODUCTION
+node_modules/
+dist/
+backup/
+shots/

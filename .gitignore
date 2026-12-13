@@ -195,3 +195,7 @@ desktop.ini
 !**/addons/**/*.dll
 !**/addons/**/*.so
 !**/addons/**/*.dylib
+
+# gdmp-demo: backups kept beside the files they back up
+prototypes/gdmp-demo/cleave/fx_before_v20/
+prototypes/gdmp-demo/project.before_*.godot

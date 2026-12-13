@@ -79,7 +79,7 @@ void fragment() {
 	float I = sigil(c, clamp(floor(sides), 3.0, 12.0), rot, reveal, px);
 	if (I <= 0.0) discard;
 	// crisp: white-hot lines tinted at their edge, no halo (Small Magic's look); bloom only on the brightest
-	vec3 col = mix(tint.rgb, vec3(1.0), 0.55) * I * (0.6 + 0.25 * energy) * (1.0 + flash * 2.0);
+	vec3 col = mix(tint.rgb, vec3(1.0), 0.45) * I * (0.12 + 0.3 * energy) * (1.0 + flash * 2.0);   // weak unless given energy: thin lines, not neon
 	ALBEDO = col * alpha;
 	ALPHA = 1.0;
 }
