@@ -45,6 +45,7 @@ import { createLight } from './light.js';
 import { createDiscovery } from './discover.js';
 import { createTrials } from './trials.js';
 import { createSteer } from './steer.js';
+import { createPlay } from './play.js';
 
 const q = new URLSearchParams(location.search);
 const capture = q.has('capture'), testing = q.has('patch-test');
@@ -177,19 +178,27 @@ fitting.push(() => time.resize(innerHeight * renderer.getPixelRatio()));
 const cutTip = document.getElementById('cut-tip');
 const giant = staff && !duelling && COLOSSUS ? createGiant({ air, world, ruin, fx, scene, wizards, heard: (what, o) => sound?.cue(what, o) }) : null;
 const cleave = staff && !duelling ? createCleave({ air, world, ruin, fx, scene, camera, heard: (what, o) => sound?.cue(what, o) }) : null;
-const spells = staff && !duelling ? createSpells({ world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, camera, walker, dom: renderer.domElement, onSelect: (i) => spellsBar.select(i) }) : null;
+const spells = staff && !duelling ? createSpells({ world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, camera, walker, dom: renderer.domElement, onSelect: (i) => spellsBar.select(i), onSplash: (p, w, dt) => window.__play?.splash(p, w, dt), blocked: () => window.__play?.phase === 'play' && window.__play.onWater?.() }) : null;
 spellsBar.select(spells?.selected ?? 0);
 // (web-magic: hands cast the Cleave; ?demo plays a scripted pair, ?cam the webcam; the book by the left hand)
-const hands = spells ? createHands({ camera, spellKey: () => window.__found?.teaching?.key ?? spells.key }) : null;
+const hands = spells ? createHands({ camera, spellKey: () => (window.__play?.wetRight && window.__play.phase === 'play' ? null : window.__found?.teaching?.key ?? spells.key) }) : null;
 if (hands && q.has('demo')) hands.use(demoSource());
 if (hands && q.has('cam')) import('./camera.js').then((m) => m.webcamSource().then((s) => hands.use(s))).catch((e) => console.warn('no webcam source:', e));
 const book = createBook(document.body);
 window.__book = book;
 if (q.has('modelcheck')) import('./camera.js').then(async (m) => { const t0 = performance.now(); const mk = await m.loadMarker(); const c = document.createElement('canvas'); c.width = 64; c.height = 64; const r = mk.detectForVideo(c, performance.now()); window.__model = { ok: true, ms: Math.round(performance.now() - t0), hands: r.landmarks.length }; }).catch((e) => { window.__model = { ok: false, error: String(e?.message ?? e) }; });
 const light = createLight(document.body);
-// (web-magic: the spells are found in the meadow, as pages; ?allpages has them all from the start)
-const found = spells ? createDiscovery({ scene, world, camera, spells, walker, onTeach: (spell) => book.teach(spell), onLeave: () => book.untaught(), onFound: (spell) => book.learned(spell) }) : null;
-if (found && q.has('allpages')) found.learnAll();
+// (web-magic: spells are come to by playing with the world (play.js): the Cleave is known from the start, Water is
+//  realised at the pond. ?pages brings back the old way, loose pages in the meadow; ?allpages has every spell at once.)
+const pagesWay = q.has('pages');
+const found = spells ? createDiscovery({ scene, world, camera, spells, walker, places: pagesWay ? undefined : [], onTeach: (spell) => book.teach(spell), onLeave: () => book.untaught(), onFound: (spell) => book.learned(spell) }) : null;
+const play = spells && !pagesWay ? createPlay({ scene, world, camera, fx, spells, onRealize: (spell) => book.learned(spell) }) : null;
+window.__play = play;
+if (play) spells.learn(SPELLS.findIndex((s) => s.key === 'cleave'));
+if (found && q.has('allpages')) { found.learnAll(); if (play) { SPELLS.forEach((s, i) => { if (!s.sandbox) spells.learn(i); }); spells.select(SPELLS.findIndex((s) => s.key === 'cleave')); } }
+let mouseHeld = false;
+addEventListener('mousedown', (e) => { if (e.button === 0) mouseHeld = true; });
+addEventListener('mouseup', (e) => { if (e.button === 0) mouseHeld = false; });
 window.__found = found;
 // (web-magic: getting about as the owner chose: look with the head, go where the left hand points and pinches; steer.js)
 const steer = createSteer();
@@ -325,7 +334,16 @@ function tick(dt) {
     trials.update(dt);
   }
   found?.update(dt);
-  if (spells && found) book.show(spells.key ? SPELLS[spells.selected] : null, found.count, found.total);
+  if (play) {
+    // the water is touched where a hand's index tip is (the right one only while it is not casting), or, with no
+    // hands, at the middle of the view while the mouse is held
+    const f = hands?.frame ?? {}, t = [];
+    if (f.right && hands.stage === 'idle') t.push({ ...f.right.tip, right: true });
+    if (f.left && f.left.shape !== 'fist') t.push(f.left.tip);
+    if (!f.right && !f.left && mouseHeld) t.push({ x: 0.5, y: 0.5, mouse: true });
+    play.update(dt, t);
+  }
+  if (spells && found) book.show(spells.key ? SPELLS[spells.selected] : null, play ? spells.known.filter((i) => !SPELLS[i].sandbox).length : found.count, play ? 2 : found.total);
   third = false;   // (web-magic: always through one's own eyes)
   duel?.shape(inp);
   if (inp.cast !== null && spells) { if (inp.cast !== padCast) { padCast = inp.cast; if (padCast) spells.press(); else spells.release(); } if (inp.spell) spells.select(spells.selected + inp.spell); }

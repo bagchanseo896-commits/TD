@@ -15,4 +15,6 @@ Small Magic, which our Godot prototype (`../gdmp-demo/cleave`) could not reach b
 
 **Controls (webcam, ?cam):** head turns the view (K learns its rest again); left index points at the ground and a thumb-index pinch walks there, a fist stops; left palm swept turns the book's page; right hand casts (Cleave: index up = ready, thumb-index pinch = draw, let go = cut, fist before the pinch = put away; others: point, open). L hides the drawn hands, C the webcam picture. Tests: `node --test tests/unit`.
 
+**Discovery (default):** Cleave is known from the start; Water is realised by playing at the pond (hand on the water, or the mouse held looking at it): ripples, splashes, drops that hang and rise, then the water gathers into a sphere and Water is known (play.js). `?pages` brings back the old loose pages.
+
 **Status:** in progress. The wizard model is missing (see `MISSING_ASSETS.md`): the sandbox runs without it.

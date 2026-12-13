@@ -27,10 +27,12 @@ export const SPELLS = [
   { key: 'time', name: 'Time', colour: '#ffd98a', pour: false, sides: 12 },
   { key: 'cleave', name: 'Cleave', colour: '#fff1c9', pour: false, sides: 2 },
   { key: 'colossus', name: 'Colossus', colour: '#ffd27a', pour: false, sides: 10, sandbox: true },
+  // (web-magic: water, found by playing with it at the pond; poured in an arc of drops that splash, put out fire, thaw frost)
+  { key: 'water', name: 'Water', colour: '#5fb4ff', pour: true, sides: 6 },
 ].filter((s) => s.key !== 'colossus' || COLOSSUS);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
-export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, camera, walker, dom, onSelect }) {
+export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, camera, walker, dom, onSelect, onSplash, blocked }) {
   const U = air.uniforms, rnd = fx.rnd, cols = SPELLS.map((s) => new THREE.Color(s.colour));
   const dir = V(0, 0, -1), tip = V(0, 0, 0), tmp = V(0, 0, 0), flat = V(0, 0, 0);
   const bolts = [], gusts = [], flash = { x: 0, y: -999, z: 0, power: 0, r: 1, c: [1, 1, 1] }, shock = { x: 0, z: 0, r: 1, power: 0 };
@@ -42,7 +44,7 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
   const beamTo = V(0, 0, -1);
   const select = (i) => { i = pick(i); if (i < 0) return; if (time && time.phase !== 'idle' && ((i % SPELLS.length) + SPELLS.length) % SPELLS.length !== selected) time.end(); if (channel) { channel = false; blast.cancel(); } if (tether) { tether = false; hole.release(); } if (leash) { leash = false; twister.release(); } cleave?.cancel(); if (giant?.busy && giant.phase !== 'after') giant.clear(); selected = ((i % SPELLS.length) + SPELLS.length) % SPELLS.length; hold = 0; onSelect?.(selected); };
   if (dom) {
-    dom.addEventListener('mousedown', (e) => { if (e.button === 0 && document.pointerLockElement === dom) down = known.has(selected); });
+    dom.addEventListener('mousedown', (e) => { if (e.button === 0 && document.pointerLockElement === dom) down = known.has(selected) && !blocked?.(); });
     addEventListener('mouseup', (e) => { if (e.button === 0) down = false; });
     addEventListener('keydown', (e) => { const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'].indexOf(e.code); if (n >= 0 && n < SPELLS.length) select(n); });
     dom.addEventListener('wheel', (e) => select(selected + Math.sign(e.deltaY)));
@@ -221,7 +223,30 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
       } else if (down) {
         power = 2.2 + 0.3 * Math.sin(U.uNow.value * 14); circle = 0.7;
         if (!hit.none && hit.dist < reach) { target = hit.point; seal = 1; U.uSeal.value.z = spell.key === 'frost' ? 3.1 : 3.4; }
-        if (spell.key === 'frost') {
+        if (spell.key === 'water') {
+          // (web-magic) Water: an arc of drops from the staff that splashes where it comes down. It puts fire out,
+          // thaws frost, and on the pond it rings the water.
+          if (target) {
+            const far = tmp.copy(target).sub(tip).length(), G = 9, n = 190 * dt, wetHere = hit.water;
+            U.uSeal.value.z = 2.2;
+            for (let q = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0); q > 0; q--) {
+              const sp = 12 + 3 * Math.random(), T = far / sp, pick = Math.random();
+              const o = { x: tip.x, y: tip.y, z: tip.z, vx: (target.x - tip.x) / T + rnd(0.35), vy: (target.y - tip.y) / T + 0.5 * G * T + rnd(0.35), vz: (target.z - tip.z) / T + rnd(0.35), life: T, grav: -G };
+              if (pick < 0.5) fx.spawn({ ...o, kind: 1, size: [0.025, 0.05], colour: Math.random() < 0.5 ? [0.35, 0.7, 1] : [0.8, 0.95, 1] });
+              else if (pick < 0.82) fx.spawn({ ...o, kind: 3, size: [0.04, 0.09], colour: [0.85, 0.96, 1] });
+              else fx.spawn({ ...o, kind: 6, size: [0.1, 0.5], colour: [0.25, 0.55, 1], alpha: 0.14 });
+            }
+            const n2 = 70 * dt, floorY = Math.max(world.ground(target.x, target.z), world.water);
+            for (let q = Math.floor(n2) + (Math.random() < n2 % 1 ? 1 : 0); q > 0; q--) {
+              const a = Math.random() * 6.283, sp = 1 + 2.5 * Math.random();
+              fx.spawn({ kind: 1, x: target.x, y: floorY + 0.05, z: target.z, vx: Math.cos(a) * sp, vy: 2 + 3.5 * Math.random(), vz: Math.sin(a) * sp, life: 0.5 + 0.4 * Math.random(), size: [0.02, 0.04], colour: [0.75, 0.92, 1], grav: -9 });
+            }
+            if (Math.random() < dt * 4) fx.spawn({ kind: 2, x: target.x, y: floorY + 0.3, z: target.z, vy: 0.5, life: 1.2, size: [0.5, 1.6], colour: [0.85, 0.93, 1], alpha: 0.18, wind: 0.4 });
+            if (fire.quench(target.x, target.z, 2.2)) for (let i = 0; i < 3; i++) fx.spawn({ kind: 2, x: target.x + rnd(1.2), y: target.y + 0.4, z: target.z + rnd(1.2), vy: 2.2, life: 1.8, size: [0.6, 2.2], colour: [0.92, 0.95, 1], alpha: 0.4, wind: 0.5 });
+            melt(target.x, target.z, 2);
+            onSplash?.(target, wetHere, dt);
+          }
+        } else if (spell.key === 'frost') {
           // Cold streams from the staff to the place in lines that show against anything, with ice in it. Where it
           // lands it rolls outward along the ground, and the frost spreads from there for as long as it is poured.
           const far = Math.min(hit.dist, reach), spread = 1.2 + 4.3 * (1 - Math.exp(-hold * 0.55)), n = 200 * dt;
@@ -386,6 +411,7 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
       if (beamKind === 'tornado') beam.set(tip, beamTo, 0, 0.012, 0.35, [0.25, 0.7, 0.75], [0.9, 1, 1], beamPower * 0.4);
       else if (beamKind === 'singularity') beam.set(tip, beamTo, 0, 0.012, 0.28, [0.3, 0.12, 1], [1, 0.8, 1], beamPower * 1.1);
       else if (beamKind === 'frost') beam.set(tip, beamTo, 0, 0.02, 0.5, [0.16, 0.5, 1], [0.75, 0.95, 1], beamPower * 1.3);
+      else if (beamKind === 'water') beam.set(tip, beamTo, (9 * (span / 12) ** 2) / 8, 0.014, 0.3, [0.2, 0.5, 1], [0.8, 0.95, 1], beamPower * 0.6);
       else beam.set(tip, beamTo, (7 * (span / 15) ** 2) / 8, 0.02, 0.36, [0.25, 0.85, 0.15], [1, 0.9, 0.4], beamPower * 1.1);
       kick = Math.max(0, kick - dt * 5);
     },

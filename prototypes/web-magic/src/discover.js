@@ -55,10 +55,10 @@ function glowTexture() {
   return new THREE.CanvasTexture(c);
 }
 
-export function createDiscovery({ scene, world, camera, spells, walker, onFound, onTeach, onLeave }) {
+export function createDiscovery({ scene, world, camera, spells, walker, onFound, onTeach, onLeave, places = PLACES }) {
   let teaching = null;   // the page being learnt: it hangs before them, and its gesture is shown, until it is made
   const glow = glowTexture();
-  const pages = PLACES.map(([key, x, z]) => {
+  const pages = places.map(([key, x, z]) => {
     const i = SPELLS.findIndex((s) => s.key === key);
     if (i < 0) return null;
     const spell = SPELLS[i], col = new THREE.Color(spell.colour);

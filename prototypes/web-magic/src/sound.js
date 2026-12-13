@@ -1212,7 +1212,7 @@ export function createSound({ offline = 0 } = {}) {
       if (cast?.pour === 'frost') hushed(3, 5);
       if (cast) {
         // a different spell taken up: a small swish, and no more
-        if (keyWas && cast.key !== keyWas) seal(['fire', 'frost', 'wind', 'growth', 'explosion', 'singularity', 'tornado', 'time'].indexOf(cast.key) % 6, t(), 0.3, true);
+        if (keyWas && cast.key !== keyWas) seal(Math.max(0, ['fire', 'frost', 'wind', 'growth', 'explosion', 'singularity', 'tornado', 'time', 'water'].indexOf(cast.key)) % 6, t(), 0.3, true);
         keyWas = cast.key;
         if (cast.key === 'fire' && cast.holding) flameFeed(cast.charge); else if (flame) { flame.end(0.12); flame = null; }
         if (cast.key === 'wind' && cast.holding) drawnFeed(cast.charge); else if (drawn) { drawn.end(0.12); drawn = null; }
