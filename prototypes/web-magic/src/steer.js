@@ -1,8 +1,10 @@
 // PROTOTYPE - NOT FOR PRODUCTION
 // Getting about, as the owner chose: look with the head, go with the left hand.
-//   Head: turned from where it rests, the view turns that way. A little past a dead zone it turns slowly; turned
-//         further it turns faster; held turned it keeps turning, so one can go all the way round sitting still.
-//         Where it rests is learnt at the start and again whenever the head is held still near the middle (or K).
+//   Head: the view follows the head, as far again and more (turned 20 degrees, the view turns about 50), and comes
+//         back when the head does. Only turned far (past about 25 degrees) does it keep turning, slowly, so one can
+//         still go all the way round. Left and right only: up and down stay with the mouse (a webcam below the face
+//         made the head read as raised). Where the head rests is learnt over its first half second, and again on K;
+//         it does not drift by itself. The head's angle is smoothed, more when it is still, less when it moves.
 //   Left hand: where its index finger is on the view is a place on the ground, shown by a soft ring. A pinch (thumb
 //         and index tips together) sets off there, walking by itself; another pinch elsewhere goes there instead; a
 //         fist stops. Opened, the hand is free (the palm swept turns the book's page, hands.js).
@@ -26,17 +28,18 @@ export function pinchOf(pts) {
 }
 
 export const TUNING = {
-  dead: 0.07,        // head: how far from rest it may be with the view still
-  turn: 2.6,         // rad/s of turn per unit past the dead zone (yaw)
-  tilt: 1.6,         // the same, up and down
-  rest: 1.2,         // s held still near the middle to learn where the head rests again
+  dead: 0.02,        // head: how far from rest (yaw units: about 1 a quarter turn) it may be with the view still
+  gain: 3.9,         // rad of view per unit of head turned (about 2.5 times the head's own turn)
+  edge: 0.28,        // past this (about 25 degrees) the view also keeps turning
+  spin: 3,           // rad/s per unit past the edge
+  settle: 0.5,       // s over which where the head rests is first learnt
   close: 0.32, open: 0.5,   // pinch: closed below this, opened above that (between, as it was)
   hold: 0.06,        // s a pinch has to be held before it counts
   arrive: 0.9,       // m from where it was going: there
 };
 
 export function createSteer(T = TUNING) {
-  let rest = null, still = 0, last = null;
+  let rest = null, restN = 0, restT = 0, smooth = null, applied = 0;
   let pinched = false, pinchT = 0;
   const s = {
     /** where it is walking to ({x, z}) or null */
@@ -44,7 +47,7 @@ export function createSteer(T = TUNING) {
     /** the left hand's place on the view ({x, y} 0..1) while it is showing one, else null */
     aim: null,
     get pinched() { return pinched; },
-    recalibrate() { rest = null; },
+    recalibrate() { rest = null; restN = 0; restT = 0; smooth = null; },
     /**
      * One frame. head: {yaw, pitch} or null; left: a hand ({shape, tip, pts?, pinch?}) or null;
      * ground(aim) -> {x, z} or null (the place on the ground under a point of the view); feet {x, z}; yaw: where they face.
@@ -54,18 +57,18 @@ export function createSteer(T = TUNING) {
       const out = { look: { x: 0, y: 0 }, move: { x: 0, y: 0 }, placed: false };
       // ---- the head ----
       if (head) {
-        if (!rest) rest = { ...head };
-        const dy = head.yaw - rest.yaw, dp = head.pitch - rest.pitch;
-        const past = (v) => Math.sign(v) * Math.max(0, Math.abs(v) - T.dead);
-        const px = past(dy), py = past(dp);
-        // (eased in: just past the dead zone it barely turns)
-        out.look.x = Math.sign(px) * px * px * 6 * T.turn * dt + px * T.turn * 0.25 * dt;
-        out.look.y = -(Math.sign(py) * py * py * 6 * T.tilt * dt + py * T.tilt * 0.25 * dt);
-        // held still near the middle a while: that is where it rests now (it drifts as they settle)
-        const moved = last ? Math.hypot(head.yaw - last.yaw, head.pitch - last.pitch) : 1;
-        still = moved < 0.01 * Math.max(1, dt * 60) && Math.abs(dy) < T.dead * 1.6 && Math.abs(dp) < T.dead * 1.6 ? still + dt : 0;
-        if (still > T.rest) { rest.yaw += (head.yaw - rest.yaw) * Math.min(1, dt * 2); rest.pitch += (head.pitch - rest.pitch) * Math.min(1, dt * 2); }
-        last = { ...head };
+        // smoothed: quick when it moves, steady when it is still
+        if (smooth == null) smooth = head.yaw;
+        const k = Math.min(1, dt * (6 + 60 * Math.abs(head.yaw - smooth)));
+        smooth += (head.yaw - smooth) * k;
+        // where it rests: the mean of its first half second
+        if (!rest || restT < T.settle) { restT += dt; restN++; rest = rest ? { yaw: rest.yaw + (smooth - rest.yaw) / restN } : { yaw: smooth }; applied = 0; }
+        else {
+          const dy = smooth - rest.yaw, a = Math.abs(dy);
+          const off = Math.sign(dy) * Math.min(Math.max(0, a - T.dead), T.edge - T.dead) * T.gain;   // the view, as far as the head
+          out.look.x = off - applied; applied = off;
+          if (a > T.edge) out.look.x += Math.sign(dy) * (a - T.edge) * T.spin * dt;                   // and past the edge, on round
+        }
       }
       // ---- the left hand ----
       s.aim = null;

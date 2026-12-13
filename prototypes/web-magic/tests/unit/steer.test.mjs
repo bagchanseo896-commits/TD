@@ -63,16 +63,35 @@ test('they stop when they get there', () => {
   assert.equal(s.target, null); assert.equal(out.move.y, 0);
 });
 
-test('the head at rest turns nothing; turned, it turns the view that way, and keeps turning', () => {
+const turn = (s, yaw, frames, pitch = 0) => { let x = 0, y = 0; for (let i = 0; i < frames; i++) { const o = s.step(DT, { ...base, head: { yaw, pitch } }); x += o.look.x; y += o.look.y; } return { x, y }; };
+
+test('the head at rest turns nothing, and a little is inside the dead zone', () => {
   const s = createSteer();
-  let o = run(s, 30, () => ({ ...base, head: { yaw: 0, pitch: 0 } }));
-  assert.equal(o.look.x, 0);
-  o = s.step(DT, { ...base, head: { yaw: 0.03, pitch: 0 } });
-  assert.equal(o.look.x, 0, 'inside the dead zone');
-  let total = 0; for (let i = 0; i < 120; i++) total += s.step(DT, { ...base, head: { yaw: 0.35, pitch: 0 } }).look.x;
-  assert.ok(total > 0.5, `turned right by ${total.toFixed(2)} rad in 2 s`);
-  o = s.step(DT, { ...base, head: { yaw: 0, pitch: 0.3 } });
-  assert.ok(o.look.y < 0, 'head up looks up');
+  assert.equal(turn(s, 0.05, 60).x, 0, 'the rest is learnt first, where the head is');
+  assert.ok(Math.abs(turn(s, 0.06, 60).x) < 1e-9, 'inside the dead zone');
+});
+
+test('the view follows the head, more than it, and comes back with it', () => {
+  const s = createSteer(); turn(s, 0, 60);
+  const there = turn(s, 0.2, 90).x;
+  assert.ok(there > 0.5 && there < 0.8, `turned ${there.toFixed(2)} rad for a head turned 0.2`);
+  assert.ok(Math.abs(turn(s, 0.2, 60).x) < 1e-3, 'held there, it stays (it does not keep turning)');
+  const back = turn(s, 0, 90).x;
+  assert.ok(Math.abs(there + back) < 0.02, 'back with the head');
+});
+
+test('turned far, it keeps turning; up and down are left alone', () => {
+  const s = createSteer(); turn(s, 0, 60);
+  turn(s, 0.45, 60);
+  assert.ok(turn(s, 0.45, 60).x > 0.2, 'past the edge it goes on round');
+  assert.equal(turn(s, 0, 30, 0.4).y, 0, 'a raised head does not look up');
+});
+
+test('K: where the head rests is learnt again', () => {
+  const s = createSteer(); turn(s, 0, 60); turn(s, 0.2, 60);
+  s.recalibrate();
+  turn(s, 0.2, 40);
+  assert.ok(Math.abs(turn(s, 0.2, 30).x) < 1e-3, 'the new rest is where it is now');
 });
 
 test('head angles from face points: nose to the right of the cheeks is turned right', () => {
