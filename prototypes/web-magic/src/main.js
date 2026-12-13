@@ -46,6 +46,7 @@ import { createDiscovery } from './discover.js';
 import { createTrials } from './trials.js';
 import { createSteer } from './steer.js';
 import { createPlay } from './play.js';
+import { createNature } from './nature.js';
 
 const q = new URLSearchParams(location.search);
 const capture = q.has('capture'), testing = q.has('patch-test');
@@ -178,10 +179,10 @@ fitting.push(() => time.resize(innerHeight * renderer.getPixelRatio()));
 const cutTip = document.getElementById('cut-tip');
 const giant = staff && !duelling && COLOSSUS ? createGiant({ air, world, ruin, fx, scene, wizards, heard: (what, o) => sound?.cue(what, o) }) : null;
 const cleave = staff && !duelling ? createCleave({ air, world, ruin, fx, scene, camera, heard: (what, o) => sound?.cue(what, o) }) : null;
-const spells = staff && !duelling ? createSpells({ world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, camera, walker, dom: renderer.domElement, onSelect: (i) => spellsBar.select(i), onSplash: (p, w, dt) => window.__play?.splash(p, w, dt), blocked: () => window.__play?.phase === 'play' && window.__play.onWater?.() }) : null;
+const spells = staff && !duelling ? createSpells({ world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, camera, walker, dom: renderer.domElement, onSelect: (i) => spellsBar.select(i), onSplash: (p, w, dt) => window.__play?.splash(p, w, dt), blocked: () => (window.__play?.phase === 'play' && window.__play.onWater?.()) || Boolean(window.__nature?.onPlace()) }) : null;
 spellsBar.select(spells?.selected ?? 0);
 // (web-magic: hands cast the Cleave; ?demo plays a scripted pair, ?cam the webcam; the book by the left hand)
-const hands = spells ? createHands({ camera, spellKey: () => (window.__play?.wetRight && window.__play.phase === 'play' ? null : window.__found?.teaching?.key ?? spells.key) }) : null;
+const hands = spells ? createHands({ camera, spellKey: () => ((window.__play?.wetRight && window.__play.phase === 'play') || window.__nature?.touchRight ? null : window.__found?.teaching?.key ?? spells.key) }) : null;
 if (hands && q.has('demo')) hands.use(demoSource());
 if (hands && q.has('cam')) import('./camera.js').then((m) => m.webcamSource().then((s) => hands.use(s))).catch((e) => console.warn('no webcam source:', e));
 const book = createBook(document.body);
@@ -194,6 +195,8 @@ const pagesWay = q.has('pages');
 const found = spells ? createDiscovery({ scene, world, camera, spells, walker, places: pagesWay ? undefined : [], onTeach: (spell) => book.teach(spell), onLeave: () => book.untaught(), onFound: (spell) => book.learned(spell) }) : null;
 const play = spells && !pagesWay ? createPlay({ scene, world, camera, fx, spells, onRealize: (spell) => book.learned(spell) }) : null;
 window.__play = play;
+const nature = play ? createNature({ scene, world, camera, fx, spells, onRealize: (spell) => book.learned(spell) }) : null;
+window.__nature = nature;
 if (play) spells.learn(SPELLS.findIndex((s) => s.key === 'cleave'));
 if (found && q.has('allpages')) { found.learnAll(); if (play) { SPELLS.forEach((s, i) => { if (!s.sandbox) spells.learn(i); }); spells.select(SPELLS.findIndex((s) => s.key === 'cleave')); } }
 let mouseHeld = false;
@@ -342,8 +345,9 @@ function tick(dt) {
     if (f.left && f.left.shape !== 'fist') t.push(f.left.tip);
     if (!f.right && !f.left && mouseHeld) t.push({ x: 0.5, y: 0.5, mouse: true });
     play.update(dt, t);
+    nature?.update(dt, t);
   }
-  if (spells && found) book.show(spells.key ? SPELLS[spells.selected] : null, play ? spells.known.filter((i) => !SPELLS[i].sandbox).length : found.count, play ? 2 : found.total);
+  if (spells && found) book.show(spells.key ? SPELLS[spells.selected] : null, play ? spells.known.filter((i) => !SPELLS[i].sandbox).length : found.count, play ? 5 : found.total);
   third = false;   // (web-magic: always through one's own eyes)
   duel?.shape(inp);
   if (inp.cast !== null && spells) { if (inp.cast !== padCast) { padCast = inp.cast; if (padCast) spells.press(); else spells.release(); } if (inp.spell) spells.select(spells.selected + inp.spell); }
