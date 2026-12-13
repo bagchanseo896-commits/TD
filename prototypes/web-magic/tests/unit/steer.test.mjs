@@ -71,13 +71,22 @@ test('the head at rest turns nothing, and a little is inside the dead zone', () 
   assert.ok(Math.abs(turn(s, 0.06, 60).x) < 1e-9, 'inside the dead zone');
 });
 
-test('the view follows the head, more than it, and comes back with it', () => {
-  const s = createSteer(); turn(s, 0, 60);
-  const there = turn(s, 0.2, 90).x;
-  assert.ok(there > 0.5 && there < 0.8, `turned ${there.toFixed(2)} rad for a head turned 0.2`);
-  assert.ok(Math.abs(turn(s, 0.2, 60).x) < 1e-3, 'held there, it stays (it does not keep turning)');
-  const back = turn(s, 0, 90).x;
-  assert.ok(Math.abs(there + back) < 0.02, 'back with the head');
+test('a ratchet: turned left and brought back, the view stays left; the same to the right', () => {
+  for (const side of [-1, 1]) {
+    const s = createSteer(); turn(s, 0, 60);
+    const there = turn(s, 0.2 * side, 90).x;
+    assert.ok(there * side > 0.5 && there * side < 0.8, `turned ${there.toFixed(2)} rad for a head turned 0.2`);
+    assert.ok(Math.abs(turn(s, 0.2 * side, 60).x) < 1e-3, 'held there, it stays (it does not keep turning)');
+    assert.ok(Math.abs(turn(s, 0, 90).x) < 1e-9, 'brought back, the view stays where it was turned');
+    const again = turn(s, 0.2 * side, 90).x;
+    assert.ok(again * side > 0.5, 'and turned again, it goes on round the same way');
+  }
+});
+
+test('a shaking head does not creep', () => {
+  const s = createSteer(); turn(s, 0, 60); turn(s, 0.15, 60);
+  let x = 0; for (let i = 0; i < 300; i++) x += s.step(DT, { ...base, head: { yaw: 0.15 + (i % 2 ? 0.02 : -0.02), pitch: 0 } }).look.x;
+  assert.ok(Math.abs(x) < 0.08, `crept ${x.toFixed(3)} rad in 5 s`);
 });
 
 test('turned far, it keeps turning; up and down are left alone', () => {

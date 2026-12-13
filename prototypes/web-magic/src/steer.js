@@ -1,7 +1,9 @@
 // PROTOTYPE - NOT FOR PRODUCTION
 // Getting about, as the owner chose: look with the head, go with the left hand.
-//   Head: the view follows the head, as far again and more (turned 20 degrees, the view turns about 50), and comes
-//         back when the head does. Only turned far (past about 25 degrees) does it keep turning, slowly, so one can
+//   Head: a ratchet (the owner found keeping the head turned, sat down, hard work). Turned away from where it rests,
+//         the view turns with it, as far again and more (20 degrees of head, about 50 of view); brought back, the view
+//         stays where it was turned to. So small turns, one after another, go round, with the head always coming back
+//         to rest. A little give (backlash) keeps a shaking head from creeping. Only turned far (past about 25 degrees) does it keep turning, slowly, so one can
 //         still go all the way round. Left and right only: up and down stay with the mouse (a webcam below the face
 //         made the head read as raised). Where the head rests is learnt over its first half second, and again on K;
 //         it does not drift by itself. The head's angle is smoothed, more when it is still, less when it moves.
@@ -32,6 +34,7 @@ export const TUNING = {
   gain: 3.9,         // rad of view per unit of head turned (about 2.5 times the head's own turn)
   edge: 0.28,        // past this (about 25 degrees) the view also keeps turning
   spin: 3,           // rad/s per unit past the edge
+  give: 0.03,        // how far the head may come back before the ratchet takes up again (a shaking head creeps not)
   settle: 0.5,       // s over which where the head rests is first learnt
   close: 0.32, open: 0.5,   // pinch: closed below this, opened above that (between, as it was)
   hold: 0.06,        // s a pinch has to be held before it counts
@@ -39,7 +42,7 @@ export const TUNING = {
 };
 
 export function createSteer(T = TUNING) {
-  let rest = null, restN = 0, restT = 0, smooth = null, applied = 0;
+  let rest = null, restN = 0, restT = 0, smooth = null, ref = 0;
   let pinched = false, pinchT = 0;
   const s = {
     /** where it is walking to ({x, z}) or null */
@@ -62,12 +65,15 @@ export function createSteer(T = TUNING) {
         const k = Math.min(1, dt * (6 + 60 * Math.abs(head.yaw - smooth)));
         smooth += (head.yaw - smooth) * k;
         // where it rests: the mean of its first half second
-        if (!rest || restT < T.settle) { restT += dt; restN++; rest = rest ? { yaw: rest.yaw + (smooth - rest.yaw) / restN } : { yaw: smooth }; applied = 0; }
+        if (!rest || restT < T.settle) { restT += dt; restN++; rest = rest ? { yaw: rest.yaw + (smooth - rest.yaw) / restN } : { yaw: smooth }; ref = 0; }
         else {
-          const dy = smooth - rest.yaw, a = Math.abs(dy);
-          const off = Math.sign(dy) * Math.min(Math.max(0, a - T.dead), T.edge - T.dead) * T.gain;   // the view, as far as the head
-          out.look.x = off - applied; applied = off;
-          if (a > T.edge) out.look.x += Math.sign(dy) * (a - T.edge) * T.spin * dt;                   // and past the edge, on round
+          // how far out the head is (past the dead zone, and no further than the edge), with its side
+          const dy = smooth - rest.yaw, a = Math.abs(dy), side = Math.sign(dy);
+          const out1 = side * Math.min(Math.max(0, a - T.dead), T.edge - T.dead);
+          if (Math.sign(ref) && Math.sign(ref) !== side) ref = 0;                         // crossed over: start from the middle
+          if (Math.abs(out1) > Math.abs(ref)) { out.look.x = (out1 - ref) * T.gain; ref = out1; }   // further out: the view turns
+          else if (Math.abs(ref) - Math.abs(out1) > T.give) ref = out1 + side * T.give;   // back in: the view stays
+          if (a > T.edge) out.look.x += side * (a - T.edge) * T.spin * dt;                // past the edge, on round
         }
       }
       // ---- the left hand ----
