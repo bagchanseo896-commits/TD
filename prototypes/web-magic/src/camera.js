@@ -5,7 +5,7 @@
 //   public/mediapipe/hand_landmarker.task                             Google's hand landmarker model (Apache-2.0)
 // Opened with ?cam. The picture is mirrored, so the hand on the right of the view is the player's right hand.
 import { shapeOf } from './hands.js';
-import { headOf } from './steer.js';
+import { headOfPose } from './walk.js';
 
 /** The hand landmarker alone, no camera (?modelcheck uses it to see the files load). */
 export async function loadMarker() {
@@ -18,7 +18,15 @@ export async function loadMarker() {
   });
 }
 
-/** The face landmarker (for where the head is turned: steer.js). */
+/** The pose landmarker: the shoulders (walking, walk.js) and the head's turn (steer.js), one model for both. */
+export async function loadPose() {
+  const base = new URL('mediapipe/', location.href).href;
+  const vision = await import(/* @vite-ignore */ `${base}vision_bundle.mjs`);
+  const files = await vision.FilesetResolver.forVisionTasks(`${base}wasm`);
+  return vision.PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: `${base}pose_landmarker_lite.task`, delegate: 'GPU' }, runningMode: 'VIDEO', numPoses: 1 });
+}
+
+/** The face landmarker (no longer used for the head: the pose gives its turn; kept for ?face). */
 export async function loadFace() {
   const base = new URL('mediapipe/', location.href).href;
   const vision = await import(/* @vite-ignore */ `${base}vision_bundle.mjs`);
@@ -28,8 +36,8 @@ export async function loadFace() {
 
 export async function webcamSource() {
   const marker = await loadMarker();
-  const face = await loadFace().catch((e) => { console.warn('no face landmarker:', e); return null; });
-  let head = null, odd = false;
+  const body = await loadPose().catch((e) => { console.warn('no pose landmarker:', e); return null; });
+  let head = null, pose = null, odd = false;
   const video = document.createElement('video');
   video.playsInline = true; video.muted = true;
   video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, frameRate: 30 }, audio: false });
@@ -44,7 +52,7 @@ export async function webcamSource() {
         const now = performance.now(), res = marker.detectForVideo(video, now);
         // (the face every other picture: the head turns slowly next to the hands)
         odd = !odd;
-        if (face && odd) { const fr = face.detectForVideo(video, now + 0.5); const f = fr.faceLandmarks?.[0]; head = f ? headOf(f.map((p) => ({ x: 1 - p.x, y: p.y }))) : null; }
+        if (body && odd) { const pr = body.detectForVideo(video, now + 0.5); const b = pr.landmarks?.[0]; pose = b ? b.map((p) => ({ x: 1 - p.x, y: p.y, z: p.z })) : null; head = headOfPose(pose); }
         hands = { left: null, right: null };
         const seen = (res.landmarks ?? []).map((pts) => {
           const m = pts.map((p) => ({ x: 1 - p.x, y: p.y }));   // mirrored, as seen
@@ -55,7 +63,7 @@ export async function webcamSource() {
         if (seen.length === 1) { if (seen[0].palm.x > 0.45) hands.right = seen[0]; else hands.left = seen[0]; }
         else if (seen.length >= 2) { hands.left = seen[0]; hands.right = seen[seen.length - 1]; }
       }
-      hands.head = head;
+      hands.head = head; hands.pose = pose;
       return hands;
     },
   };
