@@ -17,7 +17,7 @@ import { createAir, SUN } from './air.js';
 import { createWorld } from './meadow/world.js';
 import { createStaff } from './staff.js';
 import { createPage } from './page.js';
-import { Walker } from './player.js';
+import { Walker, BOB } from './player.js';
 import { Input } from './input.js';
 import { createFx } from './fx.js';
 import { createFire } from './fire.js';
@@ -209,6 +209,7 @@ const steer = createSteer();
 window.__steer = steer;
 // (and walking by the shoulders moved in turn, as the owner asked: walk.js; it took the place of the left hand's pinch)
 const shoulders = createShoulderWalk();
+let strideAim = 0, strideNow = 0;
 window.__shoulders = shoulders;
 addEventListener('keydown', (e) => { if (e.code === 'KeyK') steer.recalibrate(); });   // K: the head's rest learnt again
 const ring = (r, a) => { const m = new THREE.Mesh(new THREE.RingGeometry(r * 0.82, r, 48), new THREE.MeshBasicMaterial({ color: 0xfff1d0, transparent: true, opacity: a, depthWrite: false, depthTest: false, toneMapped: false, side: THREE.DoubleSide })   /* (seen through the grass) */); m.rotation.x = -Math.PI / 2; m.visible = false; m.renderOrder = 50; scene.add(m); return m; };
@@ -322,7 +323,15 @@ function tick(dt) {
   if (hands) {
     const so = steer.step(dt, { head: hands.frame.head ?? null, left: null, ground: groundAt, feet: walker.feet, yaw: walker.yaw });
     const wo = shoulders.step(dt, hands.frame.pose ?? null);
-    if (wo.forward > 0 && Math.hypot(inp.move.x, inp.move.y) < 0.05) inp.move.y = wo.forward;
+    const byShoulders = wo.forward > 0 && Math.hypot(inp.move.x, inp.move.y) < 0.05;
+    if (byShoulders) inp.move.y = wo.forward;
+    // (as real walking: a step of the shoulders is a step of the feet, a dip of the eye with a sway to that side and
+    //  a footfall heard, when they make it, not when the ground covered says so)
+    if (byShoulders) {
+      if (wo.stepped) strideAim += (2 * Math.PI) / BOB;
+      strideNow += (strideAim - strideNow) * Math.min(1, dt * 9);
+      walker.strideTo = strideNow;
+    } else { walker.strideTo = null; strideNow = strideAim = walker.stride; }
     if (!cleave?.locked && !window.__found?.teaching) { inp.look.x += so.look.x; inp.look.y += so.look.y; }
     if (Math.hypot(inp.move.x, inp.move.y) < 0.05 && (so.move.x || so.move.y)) { inp.move.x = so.move.x; inp.move.y = so.move.y; }
     const ap = steer.aim ? groundAt(steer.aim) : null;

@@ -86,7 +86,9 @@ export class Walker {
     }
     this.landed = Math.max(0, this.landed - dt * 3.2);
     this.speed = Math.hypot(this.vel.x, this.vel.z);
-    if (this.grounded) this.stride += this.speed * dt;
+    // (web-magic: walking by the shoulders, each step they take is one dip of the eye and one footfall heard, in
+    //  their own time: main.js sets strideTo; otherwise the stride goes with the ground covered, as it was)
+    if (this.grounded) this.stride = this.strideTo ?? this.stride + this.speed * dt;
   }
 
   /** Puts the eye where theirs is. */
