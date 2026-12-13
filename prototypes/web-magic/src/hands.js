@@ -105,23 +105,7 @@ export function createHands({ camera, spellKey = () => 'cleave' }) {
       // ---- the left hand: walking, and the page ----
       const l = f.left;
       api.walk.on = false;
-      if (l && l.shape === 'point') {
-        const dx = l.tip.x - l.palm.x, dy = l.tip.y - l.palm.y, len = Math.hypot(dx, dy);
-        left.ref = Math.max(left.ref * (1 - dt * 0.2), len);
-        const fore = Math.min(1, Math.max(0, (len / Math.max(left.ref, 1e-3) - 0.35) / 0.3));   // pointed at the camera: stand
-        if (fore > 0) {
-          const raw = Math.atan2(-dy, dx);
-          let a = Math.round(raw / SNAP) * SNAP;
-          if (left.ang > -9 && Math.abs(Math.atan2(Math.sin(raw - left.ang), Math.cos(raw - left.ang))) < KEEP) a = left.ang;
-          left.ang = a;
-          const x = Math.cos(a) * fore, y = Math.sin(a) * fore;
-          api.walk.x += (x - api.walk.x) * Math.min(1, dt * 8); api.walk.y += (y - api.walk.y) * Math.min(1, dt * 8);
-          api.walk.on = true;
-        }
-      } else left.ang = -10;
-      if (!api.walk.on) { api.walk.x *= Math.exp(-dt * 10); api.walk.y *= Math.exp(-dt * 10); }
-      // (first person: pointed up it walks on, down it steps back, to a side it turns that way; between, both)
-      if (Math.hypot(api.walk.x, api.walk.y) > 0.05 && stage !== 'draw' && stage !== 'aim') { inp.move.y = api.walk.y; inp.look.x += api.walk.x * 1.7 * dt; }
+      // (walking is steer.js now: the left hand points at a place and pinches to go there)
       // a page: the open left palm swept sideways fast (and not while pointing)
       if (l && l.shape === 'open') {
         left.palmX.push([performance.now(), l.palm.x]);
@@ -160,9 +144,8 @@ export function demoSource() {
       let right = null, left = null;
       for (const [at, a, b, w] of SLASHES) { const r = slash(t - at, a, b, w); if (r) right = r; }
       if (t > 3.6 && t < 4.0) { const k = (t - 3.6) / 0.4; left = H('open', 0.35 - 0.25 * k, 0.6); }            // the page
-      if (t > 4.4 && t < 5.4) left = H('point', 0.25, 0.62, 0.25, 0.52);                                          // forward
-      if (t > 5.4 && t < 6.2) left = H('point', 0.25, 0.62, 0.32, 0.55);                                          // forward and right
-      if (t > 9.0 && t < 10.6) left = H('point', 0.25, 0.62, 0.35, 0.62);                                         // right
+      if (t > 4.4 && t < 6.0) left = { ...H('point', 0.3, 0.7, 0.36, 0.58), pinch: t > 5.0 && t < 5.4 ? 0.1 : 1.1 };   // points ahead, pinches: walk there
+      if (t > 9.0 && t < 10.0) left = { ...H('point', 0.3, 0.7, 0.62, 0.6), pinch: t > 9.5 && t < 9.8 ? 0.1 : 1.1 };    // and off to the right
       return { left, right };
     },
   };

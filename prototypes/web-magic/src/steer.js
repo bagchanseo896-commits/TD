@@ -88,7 +88,7 @@ export function createSteer(T = TUNING) {
         const dx = s.target.x - feet.x, dz = s.target.z - feet.z, d = Math.hypot(dx, dz);
         if (d < T.arrive) s.target = null;
         else {
-          const sy = Math.sin(yaw), cy = Math.cos(yaw), k = Math.min(1, d / 2.5);
+          const sy = Math.sin(yaw), cy = Math.cos(yaw), k = Math.max(0.5, Math.min(1, d / 2.5));
           out.move.y = ((dx * sy + dz * cy) / d) * k; out.move.x = ((-dx * cy + dz * sy) / d) * k;
         }
       }

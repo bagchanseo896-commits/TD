@@ -44,6 +44,7 @@ import { createBook } from './book.js';
 import { createLight } from './light.js';
 import { createDiscovery } from './discover.js';
 import { createTrials } from './trials.js';
+import { createSteer } from './steer.js';
 
 const q = new URLSearchParams(location.search);
 const capture = q.has('capture'), testing = q.has('patch-test');
@@ -190,6 +191,14 @@ const light = createLight(document.body);
 const found = spells ? createDiscovery({ scene, world, camera, spells, walker, onTeach: (spell) => book.teach(spell), onLeave: () => book.untaught(), onFound: (spell) => book.learned(spell) }) : null;
 if (found && q.has('allpages')) found.learnAll();
 window.__found = found;
+// (web-magic: getting about as the owner chose: look with the head, go where the left hand points and pinches; steer.js)
+const steer = createSteer();
+window.__steer = steer;
+addEventListener('keydown', (e) => { if (e.code === 'KeyK') steer.recalibrate(); });   // K: the head's rest learnt again
+const ring = (r, a) => { const m = new THREE.Mesh(new THREE.RingGeometry(r * 0.82, r, 48), new THREE.MeshBasicMaterial({ color: 0xfff1d0, transparent: true, opacity: a, depthWrite: false, depthTest: false, toneMapped: false, side: THREE.DoubleSide })   /* (seen through the grass) */); m.rotation.x = -Math.PI / 2; m.visible = false; m.renderOrder = 50; scene.add(m); return m; };
+const aimRing = ring(0.45, 0.5), goRing = ring(0.7, 0.75);
+const ndc = new THREE.Vector3();
+const groundAt = (a) => { ndc.set(a.x * 2 - 1, -(a.y * 2 - 1), 0.5).unproject(camera).sub(camera.position).normalize(); const hit = world.aim(camera.position, ndc, 60); return hit.ground ? hit.point : null; };
 let handsWas = 'idle', clicked = false, cleaveWas = 'idle', holdingWas = false;
 const trials = spells ? createTrials({ scene, world, camera, fx }) : null;
 window.__trials = trials;
@@ -293,6 +302,16 @@ function tick(dt) {
   hands?.apply(inp, dt);
   // (a page being learnt: the gesture is only practised, the view stays on the page)
   if (window.__found?.teaching && hands?.stage !== 'idle') { inp.look.x = 0; inp.look.y = 0; }
+  // (the head turns the view, the left hand sends them walking; keys and mouse go on working beside it)
+  if (hands) {
+    const so = steer.step(dt, { head: hands.frame.head ?? null, left: hands.frame.left, ground: groundAt, feet: walker.feet, yaw: walker.yaw });
+    if (!cleave?.locked && !window.__found?.teaching) { inp.look.x += so.look.x; inp.look.y += so.look.y; }
+    if (Math.hypot(inp.move.x, inp.move.y) < 0.05 && (so.move.x || so.move.y)) { inp.move.x = so.move.x; inp.move.y = so.move.y; }
+    const ap = steer.aim ? groundAt(steer.aim) : null;
+    aimRing.visible = Boolean(ap); if (ap) aimRing.position.set(ap.x, ap.y + 0.06, ap.z);
+    goRing.visible = Boolean(steer.target);
+    if (steer.target) { goRing.position.set(steer.target.x, world.ground(steer.target.x, steer.target.z) + 0.07, steer.target.z); const k = 1 + 0.12 * Math.sin(performance.now() / 160); goRing.scale.set(k, k, k); }
+  }
   book.update(dt, hands);
   light.update(dt, hands);
   if (hands?.flip && spells) spells.select(spells.selected + hands.flip);
