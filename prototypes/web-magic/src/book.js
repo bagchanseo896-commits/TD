@@ -85,7 +85,7 @@ export function createBook(root) {
     const k = teaching.key === 'cleave' ? 'cleave' : 'point', p = gestureAt(k, teachT), W = ghost.width, H = ghost.height;
     gg.clearRect(0, 0, W, H);
     const cx = W / 2 + p.dx * 165, cy = H * 0.7 + p.dy * 90;
-    const pts = pointsOf({ x: cx, y: cy, s: 100, ext: p.ext });
+    const pts = pointsOf({ x: cx, y: cy, s: 100, ext: p.ext, pinch: p.pinch ?? 0 });
     if (p.trail) { gg.strokeStyle = 'rgba(255,214,150,0.55)'; gg.lineWidth = 3; gg.lineCap = 'round'; gg.beginPath(); const x0 = W / 2 - 150, tip = pts[8]; gg.moveTo(x0, tip.y + 6); gg.quadraticCurveTo((x0 + tip.x) / 2, tip.y - 20 * p.trail, tip.x, tip.y); gg.stroke(); }
     if (p.charge) { const t = pts[8]; const rg = gg.createRadialGradient(t.x, t.y, 0, t.x, t.y, 26); rg.addColorStop(0, `rgba(255,240,200,${0.8 * p.charge})`); rg.addColorStop(1, 'rgba(255,200,120,0)'); gg.fillStyle = rg; gg.beginPath(); gg.arc(t.x, t.y, 26, 0, 6.283); gg.fill(); }
     if (p.burst > 0 && p.burst < 1) { const t = pts[8]; gg.strokeStyle = `rgba(255,236,196,${1 - p.burst})`; gg.lineWidth = 2; gg.beginPath(); gg.arc(t.x, t.y, 8 + 60 * p.burst, 0, 6.283); gg.stroke(); }

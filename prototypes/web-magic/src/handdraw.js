@@ -14,7 +14,7 @@ const FINGERS = [
 ];
 
 /** 21 points, in px, of a hand in the given pose (palm facing the viewer, fingers up, right hand as seen). */
-export function pointsOf({ x, y, s, ext, tilt = 0, mirror = false }) {
+export function pointsOf({ x, y, s, ext, tilt = 0, mirror = false, pinch = 0 }) {
   const m = mirror ? -1 : 1, c = Math.cos(tilt), sn = Math.sin(tilt);
   const P = (u, v) => ({ x: x + (u * m * c - v * sn) * s, y: y - (u * m * sn + v * c) * s });
   const pts = [P(0.02, -0.32)];
@@ -37,6 +37,12 @@ export function pointsOf({ x, y, s, ext, tilt = 0, mirror = false }) {
       pts.push(P(u, v));
     }
   });
+  // pinched (0..1): the thumb's tip comes over to the index finger's tip
+  if (pinch > 0) {
+    const lerp = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
+    pts[4] = lerp(pts[4], pts[8], pinch * 0.92);
+    pts[3] = lerp(pts[3], lerp(pts[2], pts[7], 0.6), pinch * 0.7);
+  }
   return pts;
 }
 
@@ -77,10 +83,12 @@ const ease = (k) => k * k * (3 - 2 * k);
 export function gestureAt(kind, t) {
   const L = kind === 'cleave' ? 3.2 : 2.6, u = t % L;
   if (kind === 'cleave') {
-    if (u < 0.6) return { ext: mix(EXT.fist, EXT.three, ease(u / 0.6)), dx: -0.9, dy: 0, a: Math.min(1, u / 0.25) };
-    if (u < 1.8) { const k = ease((u - 0.6) / 1.2); return { ext: EXT.three, dx: -0.9 + 1.8 * k, dy: -0.25 * Math.sin(k * Math.PI), a: 1, trail: k }; }
-    if (u < 2.3) return { ext: mix(EXT.three, EXT.open, ease((u - 1.8) / 0.5)), dx: 0.9, dy: 0, a: 1, trail: 1, burst: (u - 1.8) / 0.5 };
-    return { ext: EXT.open, dx: 0.9, dy: 0, a: Math.max(0, 1 - (u - 2.3) / 0.6), trail: 1 };
+    // the index alone held up, thumb and index pinched, drawn across, the pinch let go: the cut
+    if (u < 0.5) return { ext: mix(EXT.fist, EXT.point, ease(u / 0.5)), dx: -0.9, dy: 0, a: Math.min(1, u / 0.25) };
+    if (u < 0.85) return { ext: EXT.point, pinch: ease((u - 0.5) / 0.35), dx: -0.9, dy: 0, a: 1 };
+    if (u < 2.0) { const k = ease((u - 0.85) / 1.15); return { ext: EXT.point, pinch: 1, dx: -0.9 + 1.8 * k, dy: -0.25 * Math.sin(k * Math.PI), a: 1, trail: k }; }
+    if (u < 2.3) return { ext: EXT.point, pinch: 1 - ease((u - 2.0) / 0.3), dx: 0.9, dy: 0, a: 1, trail: 1, burst: (u - 2.0) / 0.3 };
+    return { ext: EXT.point, dx: 0.9, dy: 0, a: Math.max(0, 1 - (u - 2.3) / 0.6), trail: 1 };
   }
   if (u < 0.6) return { ext: mix(EXT.fist, EXT.point, ease(u / 0.6)), dx: 0, dy: 0, a: Math.min(1, u / 0.25) };
   if (u < 1.5) return { ext: EXT.point, dx: 0.12 * Math.sin((u - 0.6) * 9), dy: 0, a: 1, charge: (u - 0.6) / 0.9 };

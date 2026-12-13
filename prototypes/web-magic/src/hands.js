@@ -1,10 +1,11 @@
 // PROTOTYPE - NOT FOR PRODUCTION
+import { pinchOf } from './steer.js';
 // Hand casting for the Cleave, after our Godot prototype (TD/prototypes/gdmp-demo/cleave):
-//   right hand: thumb, index and middle up  -> the world stops and the brush is out (the Cleave's aim)
-//               moved with those three still up -> the line is drawn along the fingertip
-//               opened (all five)           -> the cut
-//               a fist                      -> put away, nothing comes of it
-//   left hand:  the index pointing           -> walk the way it points (8 ways, kept until clearly moved on)
+//   right hand: the index alone held up       -> the brush is out, under the fingertip (the Cleave's aim)
+//               thumb and index pinched, moved -> the line is drawn along the pinch
+//               the pinch let go            -> the cut
+//               a fist (before the pinch)   -> put away, nothing comes of it
+//   left hand:  the index pointing at the ground, pinched -> walk there (steer.js); a fist stops
 //               the palm swept sideways      -> the book's page turns
 // The hands come from a source that can be swapped: `demo` (a script, no camera) or `mediapipe` (the webcam, through
 // MediaPipe's hand landmarker in the browser; see camera.js). Each frame a source gives
@@ -29,6 +30,7 @@ export function shapeOf(pts) {
   return 'other';
 }
 
+export const PINCH = { close: 0.32, open: 0.5, hold: 0.06 };   // closed below, opened above, held this long (as steer.js)
 const HOLD = 0.12;          // s a shape has to be held before it counts (a passing hand is nothing)
 const LOST = 0.35;          // s without the right hand: the brush is put away
 const COOLDOWN = 0.6;       // s after a cut before the next can start
@@ -66,9 +68,18 @@ export function createHands({ camera, spellKey = () => 'cleave' }) {
         right.lost = 0;
         if (r.shape === right.shape) right.held += dt; else { right.shape = r.shape; right.held = 0; }
       } else right.lost += dt;
-      // the brush is put exactly under the fingertip: its angle from the middle of the view, as the view is drawn
+      // the pinch (thumb and index tips together), with two thresholds so a shaking hand neither lets go nor closes by accident
+      const pv = r ? (r.pinch ?? pinchOf(r.pts)) : null;
+      if (pv == null) { right.pinched = false; right.pinchT = 0; }
+      else if (!right.pinched && pv < PINCH.close) { right.pinchT = (right.pinchT ?? 0) + dt; if (right.pinchT >= PINCH.hold) right.pinched = true; }
+      else if (right.pinched && pv > PINCH.open) { right.pinched = false; right.pinchT = 0; }
+      else if (!right.pinched) right.pinchT = 0;
+      // where the hand draws: between thumb and index while pinched, else the index tip
+      const at = !r ? null : right.pinched && r.pts ? { x: (r.pts[4].x + r.pts[8].x) / 2, y: (r.pts[4].y + r.pts[8].y) / 2 } : r.tip;
+      api.point = at;
+      // the brush is put exactly under that point: its angle from the middle of the view, as the view is drawn
       const half = (camera.fov * Math.PI) / 360, look = { x: 0, y: 0 };
-      const aimAt = r ? { x: Math.atan((2 * r.tip.x - 1) * Math.tan(half) * camera.aspect), y: Math.atan((2 * r.tip.y - 1) * Math.tan(half)) } : null;
+      const aimAt = at ? { x: Math.atan((2 * at.x - 1) * Math.tan(half) * camera.aspect), y: Math.atan((2 * at.y - 1) * Math.tan(half)) } : null;
       if (aimAt && right.brush) { look.x = aimAt.x - right.brush.x; look.y = aimAt.y - right.brush.y; }
 
       const steady = (s) => right.shape === s && right.held >= HOLD;
@@ -77,7 +88,8 @@ export function createHands({ camera, spellKey = () => 'cleave' }) {
       if (stage === 'idle') {
         want = false;
         if (!key) { /* nothing found yet: the hand does nothing */ }
-        else if (key === 'cleave') { if (cool <= 0 && steady('three')) { stage = 'aim'; stageT = 0; want = true; } }   // pressed once: the brush out
+        // (the Cleave: the index alone held up takes the brush out; pinched, it draws; let go, it cuts)
+        else if (key === 'cleave') { if (cool <= 0 && steady('point') && !right.pinched) { stage = 'aim'; stageT = 0; want = true; } }
         else if (cool <= 0 && steady('point')) { stage = 'hold'; stageT = 0; want = true; }   // any other spell: pointed, it is gathered (or poured)
       } else if (stage === 'hold') {
         // the view turns, slowly, toward where the finger points: it is aimed by pointing
@@ -90,12 +102,18 @@ export function createHands({ camera, spellKey = () => 'cleave' }) {
         right.frames = (right.frames ?? 0) + 1;
         if (right.frames === 1) { want = true; right.brush = null; }
         else if (right.frames === 2) { want = false; if (aimAt) { inp.look.x = aimAt.x; inp.look.y = aimAt.y; right.brush = aimAt; } }
-        else { stage = 'draw'; stageT = 0; want = true; right.frames = 0; }
+        else { stage = 'ready'; stageT = 0; want = false; right.frames = 0; }
+      } else if (stage === 'ready') {
+        // the brush out under the index tip: waiting for the pinch
+        want = false;
+        if (right.brush && aimAt) { inp.look.x = look.x; inp.look.y = look.y; right.brush = aimAt; }
+        if (right.pinched) { stage = 'draw'; stageT = 0; want = true; }
+        else if (steady('fist') || right.lost > LOST) { stage = 'idle'; inp.strafe = true; cool = 0.3; }   // put away
       } else if (stage === 'draw') {
         want = true;
         if (right.brush && aimAt) { inp.look.x = look.x; inp.look.y = look.y; right.brush = aimAt; }
-        if (steady('open')) { stage = 'cut'; stageT = 0; want = false; cool = COOLDOWN; }   // let go: the cut
-        else if (steady('fist') || right.lost > LOST) { stage = 'idle'; want = false; inp.strafe = true; cool = 0.3; }   // put away
+        if (right.lost > LOST) { stage = 'idle'; want = false; inp.strafe = true; cool = 0.3; }   // the hand gone: put away
+        else if (!right.pinched) { stage = 'cut'; stageT = 0; want = false; cool = COOLDOWN; }   // the pinch let go: the cut
       } else if (stage === 'cut') {
         want = false;
         if (stageT > 0.4) stage = 'idle';
@@ -119,19 +137,21 @@ export function createHands({ camera, spellKey = () => 'cleave' }) {
   return api;
 }
 
-// The demo: a scripted pair of hands, no camera. A slash across the view (three fingers, drawn, opened), a turn of the
+// The demo: a scripted pair of hands, no camera. A slash across the view (index up, pinched, drawn, let go), a turn of the
 // page, a walk forward and to the right, another slash, and again.
 export function demoSource() {
   let t = 0;
   const H = (shape, x, y, tx = x, ty = y - 0.08) => ({ shape, palm: { x, y }, tip: { x: tx, y: ty } });
   const slash = (lt, a, b, wave) => {
     if (lt < 0) return null;
-    if (lt < 0.45) return H('three', a[0], a[1] + 0.1, a[0], a[1]);
-    if (lt < 1.35) {
-      const k = (lt - 0.45) / 0.9, x = a[0] + (b[0] - a[0]) * k, y = a[1] + (b[1] - a[1]) * k + Math.sin(k * Math.PI * 2) * wave;
-      return H('three', x, y + 0.1, x, y);
+    const P = (x, y, pinch) => ({ ...H('point', x, y + 0.1, x, y), pinch });
+    if (lt < 0.45) return P(a[0], a[1], 1.1);   // the index up: ready
+    if (lt < 0.6) return P(a[0], a[1], 0.1);    // pinched: it starts to draw
+    if (lt < 1.5) {
+      const k = (lt - 0.6) / 0.9, x = a[0] + (b[0] - a[0]) * k, y = a[1] + (b[1] - a[1]) * k + Math.sin(k * Math.PI * 2) * wave;
+      return P(x, y, 0.1);
     }
-    if (lt < 1.75) { const x = b[0], y = b[1]; return H('open', x, y + 0.1, x, y); }
+    if (lt < 1.9) return P(b[0], b[1], 1.1);    // let go: the cut
     return null;
   };
   const SLASHES = [[1.0, [0.2, 0.42], [0.82, 0.5], 0.03], [6.5, [0.15, 0.55], [0.85, 0.35], 0.02], [11.5, [0.75, 0.3], [0.25, 0.62], 0.0]];

@@ -17,7 +17,7 @@ try {
   const shot = (n) => p.screenshot({ path: `shots/learn/${n}.jpg`, quality: 86 });
   const state = () => p.evaluate(() => ({ t: window.__demoT?.(), teach: window.__found.teaching?.key ?? null, found: window.__found.count, hands: window.__hands.stage, key: window.lab.spells.key }));
   await p.evaluate(() => { for (const id of ['title', 'note', 'reset-tip']) { const e = document.getElementById(id); if (e) e.style.display = 'none'; } const L = window.lab, P = window.__found.pages[0].root.position; L.teleport(P.x + 1.4, P.z + 1.4, P.x, P.z); });
-  for (const [n, name] of [[8, '1-page-comes'], [28, '2-gesture-shown'], [12, '3-three-fingers'], [30, '4-drawing'], [14, '5-opened'], [30, '6-learnt'], [80, '7-after']]) {
+  for (const [n, name] of [[8, '1-page-comes'], [28, '2-gesture-shown'], [12, '3-index-up'], [30, '4-ready'], [24, '5-pinch-drawing'], [24, '6-let-go'], [80, '7-after']]) {
     await p.evaluate((n) => window.lab.step(1 / 60, n), n);
     await p.waitForTimeout(250);
     await shot(name); console.log(name, JSON.stringify(await state()));

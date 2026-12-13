@@ -43,7 +43,7 @@ export function createLight(root) {
         let pts;
         if (h.pts) pts = h.pts.map((p) => ({ x: p.x * W, y: p.y * H }));
         else {
-          pts = pointsOf({ x: h.palm.x * W, y: h.palm.y * H, s: H * 0.13, ext: EXT[h.shape] ?? EXT.other, mirror: side === 'left', tilt: side === 'left' ? 0.25 : -0.25 });
+          pts = pointsOf({ x: h.palm.x * W, y: h.palm.y * H, s: H * 0.13, ext: EXT[h.shape] ?? EXT.other, pinch: h.pinch != null && h.pinch < 0.32 ? 1 : 0, mirror: side === 'left', tilt: side === 'left' ? 0.25 : -0.25 });
           const dx = h.tip.x * W - pts[8].x, dy = h.tip.y * H - pts[8].y; for (const p of pts) { p.x += dx; p.y += dy; }
         }
         // (smoothed a little, so the drawn hand does not shake with the tracking)
